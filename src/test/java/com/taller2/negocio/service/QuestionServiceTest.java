@@ -91,6 +91,39 @@ class QuestionServiceTest {
                 () -> service.cambiarEstado(draft, QuestionStatus.APROBADA, author));
     }
 
+    @Test
+    void revisorNoPuedeCrearEditarNiCambiarEstadoDePreguntas() {
+        MemoryRepository repository = new MemoryRepository();
+        QuestionService service = new QuestionService(repository, new QuestionValidator());
+        Usuario reviewer = usuario(10, Rol.REVISOR);
+        Question draft = pregunta(2, 10, "Pregunta propia");
+        repository.guardar(draft);
+
+        assertThrows(IllegalArgumentException.class, () -> service.guardar(pregunta(0, 0, "Nueva"), reviewer));
+        assertThrows(IllegalArgumentException.class, () -> service.actualizar(draft, reviewer));
+        assertThrows(IllegalArgumentException.class,
+                () -> service.cambiarEstado(draft, QuestionStatus.PENDIENTE_REVISION, reviewer));
+        assertEquals(QuestionStatus.BORRADOR, draft.getEstado());
+    }
+
+    @Test
+    void autorDebeUsarTransicionStateParaEnviarPreguntaARevision() {
+        MemoryRepository repository = new MemoryRepository();
+        Question draft = pregunta(3, 10, "Pregunta propia");
+        repository.guardar(draft);
+        QuestionService service = new QuestionService(repository, new QuestionValidator());
+        Usuario author = usuario(10, Rol.AUTOR_PREGUNTAS);
+
+        Question edited = pregunta(3, 10, "Pregunta propia editada");
+        edited.setEstado(QuestionStatus.PENDIENTE_REVISION);
+        assertThrows(IllegalArgumentException.class, () -> service.actualizar(edited, author));
+
+        service.cambiarEstado(draft, QuestionStatus.PENDIENTE_REVISION, author);
+        assertEquals(QuestionStatus.PENDIENTE_REVISION, draft.getEstado());
+        assertThrows(IllegalStateException.class,
+                () -> service.cambiarEstado(draft, QuestionStatus.PENDIENTE_REVISION, author));
+    }
+
     private Usuario usuario(int id, Rol rol) {
         return new Usuario(id, "autor" + id, "Autor", rol, EstadoUsuario.ACTIVO, "hash");
     }
@@ -124,13 +157,14 @@ class QuestionServiceTest {
                 "Medio",
                 null
         );
+        question.setAutorId(1);
         repository.questions.add(question);
         QuestionService service = new QuestionService(repository, new QuestionValidator());
         List<PropertyChangeEvent> events = new ArrayList<>();
         service.addPropertyChangeListener(events::add);
 
         service.cambiarEstado(question, QuestionStatus.PENDIENTE_REVISION,
-            usuario(1, Rol.ADMINISTRADOR));
+            usuario(1, Rol.AUTOR_PREGUNTAS));
 
         assertEquals(1, events.size());
         assertEquals("estado", events.get(0).getPropertyName());
@@ -158,6 +192,11 @@ class QuestionServiceTest {
             }
 
             @Override
+            public List<ReviewHistory> listQuestionHistory(int questionId) {
+                return List.of();
+            }
+
+            @Override
             public void evaluate(int questionId, String reviewerEmail, String decision, String observation) {}
         };
         QuestionService service = new QuestionService(repository, new QuestionValidator(), gateway);
@@ -170,6 +209,22 @@ class QuestionServiceTest {
         assertEquals(List.of("revisor1@unicauca.edu.co", "revisor2@unicauca.edu.co"), assignedEmails);
         assertEquals(QuestionStatus.EN_REVISION, pending.getEstado());
         assertEquals("revisor1@unicauca.edu.co, revisor2@unicauca.edu.co", pending.getRevisorAsignado());
+    }
+
+    @Test
+    void noPermiteAsignarMasDeTresRevisores() {
+        MemoryRepository repository = new MemoryRepository();
+        Question pending = pregunta(9, 10, "Pregunta pendiente");
+        pending.setEstado(QuestionStatus.PENDIENTE_REVISION);
+        repository.guardar(pending);
+        QuestionService service = new QuestionService(repository, new QuestionValidator());
+
+        assertThrows(IllegalArgumentException.class, () -> service.asignarRevisoresYNotificar(
+                pending,
+                List.of("uno@example.edu", "dos@example.edu", "tres@example.edu", "cuatro@example.edu"),
+                usuario(1, Rol.ADMINISTRADOR)
+        ));
+        assertEquals(QuestionStatus.PENDIENTE_REVISION, pending.getEstado());
     }
 
     private static class MemoryRepository implements QuestionRepository {

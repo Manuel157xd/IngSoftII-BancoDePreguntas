@@ -48,8 +48,10 @@ public class DashboardView extends JFrame {
         panel.add(new JLabel("Bienvenido, " + usuario.getNombreCompleto()));
         panel.add(new JLabel("Rol: " + usuario.getRol()));
 
-        JButton preguntas = new JButton("Banco de preguntas");
-        preguntas.addActionListener(e -> new PreguntasView(questionController, usuario).setVisible(true));
+        JButton preguntas = new JButton(usuario.getRol() == com.taller2.negocio.model.Rol.REVISOR
+                ? "Buscar preguntas" : "Banco de preguntas");
+        preguntas.addActionListener(e ->
+                new PreguntasView(questionController, usuario, reviewController, usuarioService).setVisible(true));
         panel.add(preguntas);
         if (notificationController != null) {
             JButton notifications = new JButton("Notificaciones");
@@ -69,14 +71,9 @@ public class DashboardView extends JFrame {
             panel.add(plugins);
         }
 */
-        if (usuario.getRol() == com.taller2.negocio.model.Rol.ADMINISTRADOR) {
-            JButton usuarios = new JButton("Gestionar usuarios");
-            usuarios.addActionListener(e -> new GestionUsuariosView(usuarioService).setVisible(true));
-            panel.add(usuarios);
-        }
-
         JButton cerrar = new JButton("Cerrar sesión");
         cerrar.addActionListener(e -> {
+            usuarioService.cerrarSesion();
             new LoginView(
                     new com.taller2.presentacion.controller.UsuarioController(usuarioService),
                     questionController,

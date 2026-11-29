@@ -1,0 +1,13 @@
+* [33mae94b92[m[33m ([m[1;36mHEAD[m[33m -> [m[1;32mmain[m[33m, [m[1;31morigin/main[m[33m)[m Implementacion de DDD, uso de Docker, correcion del patron state, correcion de revisores,pruebas actualizadas, patrones pulidos, arquitectura limpia
+* [33mfdd93c8[m Ahora los revisores pueden aprovar o rechazar las preguntas
+* [33mcfa412b[m Pulir validaciones de estado, Swagger en notificaciones y nuevas pruebas
+* [33mdd5a866[m Cambios menores - Bandeja Notificaciones
+* [33m9ec163e[m Implementacion bandeja de notificaciones
+* [33m03c1aae[m Conexion Backend - Frontend reutilizando el frontend de la anterior entrega monolitica
+* [33m56997b7[m Correcion de Errores - Microservicios Listos
+* [33mcd6c236[m feat(architecture): refactorizacion a arquitectura de microservicios con bounded contexts, REST Swagger y eventos asincronos
+* [33m70bb675[m feat(domain): implementar patrones GoF Builder y State para construccion DCE y ciclo de vida de preguntas
+* [33mfa38027[m Elimina archivos de configuracion innecesarios
+* [33m7fea9b8[m IngSoftII-BancoDePreguntas-VersionFinalPrimerCorte
+* [33m177a2f9[m refactor: reorganiza arquitectura del proyecto
+* [33mb26ce7e[m feat: subiendo commit del proyecto Banco de Preguntas

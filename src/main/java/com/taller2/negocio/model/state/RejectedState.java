@@ -42,6 +42,6 @@ public class RejectedState implements QuestionState {
 
     @Override
     public void rechazar(Question question, String observacion) {
-        // Ya está rechazada
+        throw new IllegalStateException("La pregunta ya está rechazada.");
     }
 }

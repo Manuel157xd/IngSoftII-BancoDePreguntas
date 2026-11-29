@@ -79,18 +79,10 @@ public class LoginView extends JFrame {
 
         JButton loginButton = new JButton("Iniciar sesión");
         loginButton.addActionListener(e -> iniciarSesion());
-        JButton registerButton = new JButton("Registrarse");
-        registerButton.addActionListener(e -> {
-            new RegistroView(usuarioController,
-                    () -> new LoginView(
-                            usuarioController, questionController, reviewController, notificationController
-                    ).setVisible(true)).setVisible(true);
-            dispose();
-        });
         c.gridx = 0; c.gridy++;
         panel.add(loginButton, c);
         c.gridx = 1;
-        panel.add(registerButton, c);
+        panel.add(new JLabel("Usuarios y roles: gestionar en Keycloak"), c);
         return panel;
     }
 

@@ -7,11 +7,21 @@ import com.taller2.microservices.review.controller.ReviewRestController;
 import com.taller2.microservices.review.repository.ReviewMicroserviceRepository;
 import com.taller2.negocio.model.Question;
 import com.taller2.negocio.model.QuestionStatus;
+import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.http.ResponseEntity;
+import org.springframework.security.core.authority.SimpleGrantedAuthority;
+import org.springframework.security.core.context.SecurityContextHolder;
+import org.springframework.security.oauth2.jwt.Jwt;
+import org.springframework.security.oauth2.server.resource.authentication.JwtAuthenticationToken;
 
 import java.io.File;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.sql.Connection;
+import java.sql.DriverManager;
+import java.sql.Statement;
 import java.util.List;
 
 import static org.junit.jupiter.api.Assertions.*;
@@ -34,6 +44,12 @@ class ReviewMicroserviceTest {
         controller = new ReviewRestController(
                 reviewRepo, new LocalQuestionServiceClient(questionRepo), eventBus
         );
+        authenticate("revisor1@unicauca.edu.co", 10, "REVISOR");
+    }
+
+    @AfterEach
+    void clearSecurityContext() {
+        SecurityContextHolder.clearContext();
     }
 
     @Test
@@ -91,6 +107,7 @@ class ReviewMicroserviceTest {
                 .conOpciones(List.of("A", "B", "C", "D"))
                 .conRespuestaCorrecta(0)
                 .conEstado(QuestionStatus.EN_REVISION)
+                .conAutorId(10)
                 .build();
         Question guardada = questionRepo.save(q);
         reviewRepo.createAssignment(guardada.getId(), "revisor1@unicauca.edu.co");
@@ -104,6 +121,88 @@ class ReviewMicroserviceTest {
         Question evaluada = questionRepo.findById(guardada.getId()).orElseThrow();
         assertEquals(QuestionStatus.APROBADA, evaluada.getEstado());
         assertEquals("#28A745", evaluada.getColorHex());
+
+        authenticate("autor@unicauca.edu.co", 10, "AUTOR_PREGUNTAS");
+        ResponseEntity<?> historyResponse = controller.getQuestionHistory(guardada.getId());
+        assertEquals(200, historyResponse.getStatusCode().value());
+        assertInstanceOf(List.class, historyResponse.getBody());
+        List<ReviewMicroserviceRepository.ReviewHistory> history =
+                reviewRepo.findHistoryByPreguntaId(guardada.getId());
+        assertEquals(1, history.size());
+        assertEquals("revisor1@unicauca.edu.co", history.get(0).revisorEmail());
+        assertEquals("APROBADA", history.get(0).decision());
+        assertEquals("Excelente redacción.", history.get(0).observaciones());
+    }
+
+    @Test
+    void lasEvaluacionesPosterioresNoSobrescribenElHistorial() {
+        Question question = Question.builder()
+                .conNombre("Pregunta con varias revisiones")
+                .conTexto("Enunciado")
+                .conContexto("Contexto")
+                .conOpciones(List.of("A", "B", "C", "D"))
+                .conRespuestaCorrecta(0)
+                .conEstado(QuestionStatus.EN_REVISION)
+                .conAutorId(10)
+                .build();
+        Question saved = questionRepo.save(question);
+        reviewRepo.createAssignment(saved.getId(), "revisor1@unicauca.edu.co");
+
+        reviewRepo.recordEvaluation(saved.getId(), "revisor1@unicauca.edu.co",
+                "RECHAZADA", "Ajustar el contexto.");
+        reviewRepo.recordEvaluation(saved.getId(), "revisor1@unicauca.edu.co",
+                "APROBADA", "La versión corregida cumple los criterios.");
+
+        List<ReviewMicroserviceRepository.ReviewHistory> history =
+                reviewRepo.findHistoryByPreguntaId(saved.getId());
+        assertEquals(2, history.size());
+        assertEquals("RECHAZADA", history.get(0).decision());
+        assertEquals("Ajustar el contexto.", history.get(0).observaciones());
+        assertEquals("APROBADA", history.get(1).decision());
+        assertEquals("La versión corregida cumple los criterios.", history.get(1).observaciones());
+    }
+
+    @Test
+    void migraAlHistorialLasEvaluacionesExistentesSinDuplicarlas() throws Exception {
+        String databaseFile = "test_legacy_reviews.db";
+        Files.deleteIfExists(Path.of(databaseFile));
+        String databaseUrl = "jdbc:sqlite:" + databaseFile;
+        try (Connection connection = DriverManager.getConnection(databaseUrl);
+             Statement statement = connection.createStatement()) {
+            statement.execute("""
+                    CREATE TABLE asignaciones_revision (
+                        id INTEGER PRIMARY KEY,
+                        pregunta_id INTEGER NOT NULL,
+                        revisor_email TEXT NOT NULL,
+                        fecha_asignacion TEXT NOT NULL,
+                        estado TEXT NOT NULL,
+                        calificacion INTEGER,
+                        observaciones TEXT,
+                        fecha_evaluacion TEXT
+                    )
+                    """);
+            statement.execute("""
+                    INSERT INTO asignaciones_revision
+                        (id, pregunta_id, revisor_email, fecha_asignacion, estado, observaciones, fecha_evaluacion)
+                    VALUES
+                        (7, 23, 'revisor@unicauca.edu.co', '2026-01-01T10:00:00',
+                         'RECHAZADA', 'La justificación requiere precisión.', '2026-01-02T10:00:00')
+                    """);
+        }
+
+        try {
+            ReviewMicroserviceRepository migrated = new ReviewMicroserviceRepository(databaseUrl);
+            assertEquals(1, migrated.findHistoryByPreguntaId(23).size());
+
+            ReviewMicroserviceRepository restarted = new ReviewMicroserviceRepository(databaseUrl);
+            List<ReviewMicroserviceRepository.ReviewHistory> history =
+                    restarted.findHistoryByPreguntaId(23);
+            assertEquals(1, history.size());
+            assertEquals("RECHAZADA", history.get(0).decision());
+            assertEquals("La justificación requiere precisión.", history.get(0).observaciones());
+        } finally {
+            Files.deleteIfExists(Path.of(databaseFile));
+        }
     }
 
     @Test
@@ -130,5 +229,17 @@ class ReviewMicroserviceTest {
                 QuestionStatus.EN_REVISION,
                 questionRepo.findById(guardada.getId()).orElseThrow().getEstado()
         );
+    }
+
+    private static void authenticate(String email, int userId, String role) {
+        Jwt jwt = Jwt.withTokenValue("test-token")
+                .header("alg", "none")
+                .subject(email)
+                .claim("email", email)
+                .claim("user_id", userId)
+                .build();
+        SecurityContextHolder.getContext().setAuthentication(new JwtAuthenticationToken(
+                jwt, List.of(new SimpleGrantedAuthority("ROLE_" + role))
+        ));
     }
 }

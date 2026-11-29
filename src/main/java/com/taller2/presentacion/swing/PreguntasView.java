@@ -16,6 +16,7 @@ import javax.swing.BorderFactory;
 import javax.swing.DefaultComboBoxModel;
 import javax.swing.DefaultListCellRenderer;
 import javax.swing.JButton;
+import javax.swing.JCheckBox;
 import javax.swing.JComboBox;
 import javax.swing.JFrame;
 import javax.swing.JLabel;
@@ -24,6 +25,7 @@ import javax.swing.JOptionPane;
 import javax.swing.JPanel;
 import javax.swing.JScrollPane;
 import javax.swing.JSplitPane;
+import javax.swing.JTabbedPane;
 import javax.swing.JTextArea;
 import javax.swing.JTextField;
 import javax.swing.event.DocumentEvent;
@@ -34,9 +36,14 @@ import com.taller2.negocio.model.QuestionStatus;
 import com.taller2.negocio.model.Usuario;
 import com.taller2.negocio.model.Rol;
 import com.taller2.presentacion.controller.QuestionController;
+import com.taller2.presentacion.controller.ReviewController;
+import com.taller2.negocio.service.ReviewGateway;
+import com.taller2.negocio.service.UsuarioService;
 
 public class PreguntasView extends JFrame {
     private final QuestionController controller;
+    private final ReviewController reviewController;
+    private final UsuarioService usuarioService;
     private final Usuario usuario;
     private final JComboBox<Question> questions = new JComboBox<>();
     private final JTextField id = new JTextField();
@@ -55,26 +62,46 @@ public class PreguntasView extends JFrame {
     private final JComboBox<String> difficulty = new JComboBox<>(new String[]{"Bajo", "Medio", "Alto"});
     
     private final JComboBox<QuestionStatus> status = new JComboBox<>(QuestionStatus.values());
-    private final JTextField reviewerEmail = new JTextField();
     private final JButton save = new JButton("Guardar / Validar");
     private final JButton sendToReview = new JButton("Enviar a Revisión (HU2)");
+    private final JButton assignReviewers = new JButton("Asignar revisores");
+    private final JTabbedPane tabs = new JTabbedPane();
+    private QuestionSearchView searchView;
     
     // Paginación y Filtros
     private int currentPage = 0;
     private final int pageSize = 10;
-    private final JTextField searchFilter = new JTextField(15);
     private final JLabel pageLabel = new JLabel("Pág 1");
     private final StatisticsView statisticsView;
     private final PieChartView pieChartView;
 
     public PreguntasView(QuestionController controller, Usuario usuario) {
+        this(controller, usuario, null, null);
+    }
+
+    public PreguntasView(QuestionController controller, Usuario usuario, ReviewController reviewController) {
+        this(controller, usuario, reviewController, null);
+    }
+
+    public PreguntasView(
+            QuestionController controller,
+            Usuario usuario,
+            ReviewController reviewController,
+            UsuarioService usuarioService
+    ) {
         this.controller = controller;
         this.usuario = usuario;
+        this.reviewController = reviewController;
+        this.usuarioService = usuarioService;
         statisticsView = new StatisticsView(controller, usuario);
         pieChartView = new PieChartView(controller, usuario);
         initComponents();
         configurarRenderizadorEstados();
-        cargarPreguntas();
+        if (usuario.getRol() == Rol.REVISOR) {
+            cargarBusqueda();
+        } else {
+            cargarPreguntas();
+        }
     }
 
     private void initComponents() {
@@ -85,32 +112,28 @@ public class PreguntasView extends JFrame {
         questions.addActionListener(e -> cargarPreguntaSeleccionada());
         vincularOpcionesCorrectas(options, correctOption);
         id.setEditable(false);
+        status.setEnabled(false);
+        searchView = new QuestionSearchView(List.of(), this::seleccionarPreguntaDesdeBusqueda);
+        tabs.addChangeListener(event -> {
+            if (tabs.getSelectedComponent() == searchView) {
+                cargarBusqueda();
+            }
+        });
 
-        // Panel superior: Filtros y selección
+        // Panel superior: acceso a la búsqueda y selección de pregunta
         JPanel top = new JPanel(new FlowLayout(FlowLayout.LEFT));
-        top.add(new JLabel("Filtro (Tema/Competencia/Texto):"));
-        top.add(searchFilter);
-        
-        JButton btnSearch = new JButton("Buscar");
-        btnSearch.addActionListener(e -> { 
-            currentPage = 0; 
-            cargarPreguntas(); 
-        });
-        top.add(btnSearch);
-        
-        JButton btnClearFilter = new JButton("Limpiar Filtro");
-        btnClearFilter.addActionListener(e -> {
-            searchFilter.setText("");
-            currentPage = 0;
-            cargarPreguntas();
-        });
-        top.add(btnClearFilter);
-
-        top.add(new JLabel(" | Pregunta:"));
-        top.add(questions);
-        JButton nueva = new JButton("Nueva");
-        nueva.addActionListener(e -> limpiarFormulario());
-        top.add(nueva);
+        JButton searchQuestions = new JButton("Buscar preguntas...");
+        searchQuestions.addActionListener(e -> buscarPreguntas());
+        if (usuario.getRol() != Rol.REVISOR) {
+            top.add(searchQuestions);
+            top.add(new JLabel("Pregunta seleccionada:"));
+            top.add(questions);
+            if (usuario.getRol() == Rol.AUTOR_PREGUNTAS) {
+                JButton nueva = new JButton("Nueva");
+                nueva.addActionListener(e -> limpiarFormulario());
+                top.add(nueva);
+            }
+        }
 
         // Formulario central
         JPanel form = new JPanel(new GridBagLayout());
@@ -130,28 +153,26 @@ public class PreguntasView extends JFrame {
         agregarCampo(form, "Bibliografía:", bibliography, row++);
         agregarCampo(form, "Estado:", status, row++);
 
-        if (controller.puedeAsignarRevisor(usuario)) {
-            agregarCampo(form, "Email(s) revisor (separados por coma):", reviewerEmail, row++);
-        }
-
         // Botones de acción
         save.addActionListener(e -> guardar());
         sendToReview.addActionListener(e -> enviarARevision());
 
-        JButton updateState = new JButton("Actualizar Estado");
-        updateState.addActionListener(e -> actualizarEstado());
+        assignReviewers.addActionListener(e -> asignarRevisor());
 
         JPanel buttons = new JPanel();
         if (controller.puedeAsignarRevisor(usuario)) {
-            JButton assignReviewer = new JButton("Asignar Revisor");
-            assignReviewer.addActionListener(e -> asignarRevisor());
-            buttons.add(assignReviewer);
+            assignReviewers.setEnabled(false);
+            buttons.add(assignReviewers);
         }
-        buttons.add(save);
+        if (usuario.getRol() == Rol.AUTOR_PREGUNTAS && reviewController != null) {
+            JButton reviewHistory = new JButton("Historial de revisiones");
+            reviewHistory.addActionListener(e -> mostrarHistorialRevisiones());
+            buttons.add(reviewHistory);
+        }
         if (usuario.getRol() == Rol.AUTOR_PREGUNTAS) {
+            buttons.add(save);
             buttons.add(sendToReview);
         }
-        buttons.add(updateState);
 
         GridBagConstraints bc = new GridBagConstraints();
         bc.gridx = 1; bc.gridy = row; bc.insets = new Insets(5, 5, 5, 5);
@@ -169,7 +190,7 @@ public class PreguntasView extends JFrame {
         });
         JButton next = new JButton("Siguiente >");
         next.addActionListener(e -> { 
-            int totalResultados = controller.contarPorFiltro(usuario, searchFilter.getText());
+            int totalResultados = controller.contarPorFiltro(usuario, "");
             int totalPaginas = (int) Math.ceil((double) totalResultados / pageSize);
             if (currentPage + 1 < totalPaginas) {
                 currentPage++; 
@@ -191,8 +212,14 @@ public class PreguntasView extends JFrame {
         JSplitPane center = new JSplitPane(JSplitPane.VERTICAL_SPLIT, scrollForm, bottomPanel);
         center.setResizeWeight(0.75);
         
-        add(top, BorderLayout.NORTH);
-        add(center, BorderLayout.CENTER);
+        JPanel questionsTab = new JPanel(new BorderLayout());
+        questionsTab.add(top, BorderLayout.NORTH);
+        questionsTab.add(center, BorderLayout.CENTER);
+        if (usuario.getRol() != Rol.REVISOR) {
+            tabs.addTab("Preguntas", questionsTab);
+        }
+        tabs.addTab("Búsqueda", searchView);
+        add(tabs, BorderLayout.CENTER);
         setSize(1000, 800);
         setLocationRelativeTo(null);
     }
@@ -264,9 +291,8 @@ public class PreguntasView extends JFrame {
     }
 
     private void cargarPreguntas() {
-        String filtro = searchFilter.getText().trim();
-        List<Question> paginadas = controller.listarPaginado(usuario, filtro, currentPage, pageSize);
-        int totalResultados = controller.contarPorFiltro(usuario, filtro);
+        List<Question> paginadas = controller.listarPaginado(usuario, "", currentPage, pageSize);
+        int totalResultados = controller.contarPorFiltro(usuario, "");
         int totalPaginas = (int) Math.ceil((double) totalResultados / pageSize);
         if (totalPaginas == 0) totalPaginas = 1;
 
@@ -282,7 +308,10 @@ public class PreguntasView extends JFrame {
 
     private void cargarPreguntaSeleccionada() {
         Question question = (Question) questions.getSelectedItem();
-        if (question == null) return;
+        if (question == null) {
+            assignReviewers.setEnabled(false);
+            return;
+        }
 
         id.setText(String.valueOf(question.getId()));
         name.setText(question.getNombre() != null ? question.getNombre() : "");
@@ -306,18 +335,18 @@ public class PreguntasView extends JFrame {
         difficulty.setSelectedItem(question.getNivelDificultad());
         justification.setText(question.getJustificacion() != null ? question.getJustificacion() : "");
         bibliography.setText(question.getBibliografia() != null ? question.getBibliografia() : "");
-        reviewerEmail.setText(question.getRevisorAsignado() != null ? question.getRevisorAsignado() : "");
-
         boolean editable = usuario.getRol() != Rol.AUTOR_PREGUNTAS || question.getStateObject().permiteEdicion();
         save.setEnabled(editable);
         save.setToolTipText(editable ? null : "La pregunta en estado '" + question.getStateObject().getNombre() + "' no permite modificaciones.");
+        assignReviewers.setEnabled(controller.puedeAsignarRevisor(usuario)
+                && question.getEstado() == QuestionStatus.PENDIENTE_REVISION);
     }
 
     private void limpiarFormulario() {
         questions.setSelectedItem(null);
         id.setText(""); name.setText(""); text.setText(""); options.setText("");
         context.setText(""); justification.setText(""); bibliography.setText("");
-        competency.setText(""); topic.setText(""); subtopic.setText(""); reviewerEmail.setText("");
+        competency.setText(""); topic.setText(""); subtopic.setText("");
         seleccionarPrimeraOpcionSiExiste(difficulty);
         actualizarOpcionesCorrectas(0, 0);
         if (status.getItemCount() > 0) {
@@ -325,6 +354,7 @@ public class PreguntasView extends JFrame {
         }
         save.setEnabled(true);
         save.setToolTipText(null);
+        assignReviewers.setEnabled(false);
     }
 
     private void actualizarOpcionesCorrectas(int size, int selected) {
@@ -350,6 +380,7 @@ public class PreguntasView extends JFrame {
     private void guardar() {
         try {
             List<String> questionOptions = leerOpciones();
+            Question selectedQuestion = preguntaSeleccionada();
 
             int selectedOption = correctOption.getSelectedItem() instanceof Integer
                     ? (Integer) correctOption.getSelectedItem() : 0;
@@ -368,7 +399,7 @@ public class PreguntasView extends JFrame {
                     topic.getText().trim(),
                     subtopic.getText().trim(),
                     (String) difficulty.getSelectedItem(),
-                    reviewerEmail.getText().trim()
+                    selectedQuestion == null ? null : selectedQuestion.getRevisorAsignado()
             );
 
             if (!id.getText().isBlank()) {
@@ -382,21 +413,6 @@ public class PreguntasView extends JFrame {
             JOptionPane.showMessageDialog(this, "Pregunta guardada correctamente.");
         } catch (RuntimeException exception) {
             JOptionPane.showMessageDialog(this, exception.getMessage(), "Error de Validación",
-                    JOptionPane.WARNING_MESSAGE);
-        }
-    }
-
-    private void actualizarEstado() {
-        Question question = (Question) questions.getSelectedItem();
-        if (question == null) return;
-       
-        QuestionStatus nuevoEstado = (QuestionStatus) status.getSelectedItem();
-        try {
-            controller.cambiarEstado(usuario, question, nuevoEstado);
-            cargarPreguntas();
-            JOptionPane.showMessageDialog(this, "Estado actualizado exitosamente.");
-        } catch (RuntimeException exception) {
-            JOptionPane.showMessageDialog(this, exception.getMessage(), "No se pudo actualizar",
                     JOptionPane.WARNING_MESSAGE);
         }
     }
@@ -429,14 +445,157 @@ public class PreguntasView extends JFrame {
     private void asignarRevisor() {
         Question question = (Question) questions.getSelectedItem();
         if (question == null) return;
-        
-        String email = reviewerEmail.getText().trim();
+        if (usuarioService == null) {
+            JOptionPane.showMessageDialog(this, "No se configuró el directorio de revisores.",
+                    "No se puede asignar", JOptionPane.WARNING_MESSAGE);
+            return;
+        }
         try {
-            controller.asignarRevisor(usuario, question, email);
-            JOptionPane.showMessageDialog(this, "Revisor asignado. Email de notificación enviado a: " + email);
+            List<Usuario> reviewers = usuarioService.listarRevisores();
+            if (reviewers.isEmpty()) {
+                JOptionPane.showMessageDialog(this,
+                        "No hay revisores activos disponibles en el servicio de Identidad.",
+                        "Sin revisores", JOptionPane.INFORMATION_MESSAGE);
+                return;
+            }
+            List<JCheckBox> checkboxes = new ArrayList<>();
+            JPanel reviewerList = new JPanel(new GridLayout(0, 1, 4, 4));
+            JLabel selectionCount = new JLabel("Seleccionados: 0 de 3");
+            for (Usuario reviewer : reviewers) {
+                JCheckBox checkbox = new JCheckBox(
+                        reviewer.getNombreCompleto() + " (" + reviewer.getLogin() + ")"
+                );
+                checkbox.putClientProperty("reviewer", reviewer);
+                checkboxes.add(checkbox);
+                reviewerList.add(checkbox);
+                checkbox.addItemListener(event -> {
+                    actualizarDisponibilidadRevisores(checkboxes);
+                    long selectedCount = checkboxes.stream().filter(JCheckBox::isSelected).count();
+                    selectionCount.setText("Seleccionados: " + selectedCount + " de 3");
+                });
+            }
+            JPanel selectionPanel = new JPanel(new BorderLayout(4, 4));
+            selectionPanel.add(selectionCount, BorderLayout.NORTH);
+            selectionPanel.add(new JScrollPane(reviewerList), BorderLayout.CENTER);
+
+            int result = JOptionPane.showConfirmDialog(
+                    this, selectionPanel, "Seleccionar hasta 3 revisores",
+                    JOptionPane.OK_CANCEL_OPTION, JOptionPane.PLAIN_MESSAGE
+            );
+            if (result != JOptionPane.OK_OPTION) {
+                return;
+            }
+            List<String> emails = checkboxes.stream()
+                    .filter(JCheckBox::isSelected)
+                    .map(checkbox -> (Usuario) checkbox.getClientProperty("reviewer"))
+                    .map(Usuario::getLogin)
+                    .toList();
+            if (emails.isEmpty()) {
+                JOptionPane.showMessageDialog(this, "Selecciona al menos un revisor.",
+                        "Selección requerida", JOptionPane.WARNING_MESSAGE);
+                return;
+            }
+            controller.asignarRevisores(usuario, question, emails);
+            cargarPreguntas();
+            JOptionPane.showMessageDialog(this,
+                    "Revisores asignados: " + String.join(", ", emails)
+                            + "\nLas notificaciones se enviaron al servicio de Notificaciones.");
         } catch (RuntimeException exception) {
             JOptionPane.showMessageDialog(this, exception.getMessage(), "No se pudo asignar el revisor",
                     JOptionPane.WARNING_MESSAGE);
         }
     }
+
+    private void buscarPreguntas() {
+        tabs.setSelectedComponent(searchView);
+    }
+
+    private void cargarBusqueda() {
+        try {
+            searchView.setQuestions(controller.listarTodas(usuario));
+        } catch (RuntimeException exception) {
+            JOptionPane.showMessageDialog(this, exception.getMessage(),
+                    "No se pudo cargar la búsqueda", JOptionPane.WARNING_MESSAGE);
+        }
+    }
+
+    private void seleccionarPreguntaDesdeBusqueda(Question question) {
+        if (usuario.getRol() == Rol.REVISOR) {
+            String details = """
+                    Estado: %s
+                    Contexto: %s
+                    Pregunta: %s
+                    Opciones: %s
+                    """.formatted(
+                    question.getEstado(),
+                    question.getContexto(),
+                    question.getTexto(),
+                    String.join(" | ", question.getOpciones())
+            );
+            JOptionPane.showMessageDialog(
+                    this, details, question.getNombre(), JOptionPane.INFORMATION_MESSAGE
+            );
+            return;
+        }
+        boolean alreadyListed = false;
+        for (int index = 0; index < questions.getItemCount(); index++) {
+            if (questions.getItemAt(index).getId() == question.getId()) {
+                alreadyListed = true;
+                break;
+            }
+        }
+        if (!alreadyListed) {
+            questions.addItem(question);
+        }
+        questions.setSelectedItem(question);
+        tabs.setSelectedIndex(0);
+    }
+
+    private Question preguntaSeleccionada() {
+        Object selected = questions.getSelectedItem();
+        return selected instanceof Question question ? question : null;
+    }
+
+    static void actualizarDisponibilidadRevisores(List<JCheckBox> checkboxes) {
+        long selected = checkboxes.stream().filter(JCheckBox::isSelected).count();
+        checkboxes.stream()
+                .filter(checkbox -> !checkbox.isSelected())
+                .forEach(checkbox -> checkbox.setEnabled(selected < 3));
+    }
+
+    private void mostrarHistorialRevisiones() {
+        Question question = (Question) questions.getSelectedItem();
+        if (question == null) {
+            JOptionPane.showMessageDialog(this, "Selecciona una pregunta para consultar su historial.");
+            return;
+        }
+        try {
+            List<ReviewGateway.ReviewHistory> history =
+                    reviewController.listQuestionHistory(question.getId());
+            if (history.isEmpty()) {
+                JOptionPane.showMessageDialog(this, "Esta pregunta aún no tiene revisiones.");
+                return;
+            }
+            String details = history.stream()
+                    .map(item -> """
+                            Revisor: %s
+                            Decisión: %s
+                            Fecha: %s
+                            Observaciones: %s
+                            """.formatted(
+                            item.reviewerEmail(), item.decision(), item.evaluatedAt(), item.observation()
+                    ))
+                    .collect(java.util.stream.Collectors.joining("\n"));
+            JOptionPane.showMessageDialog(
+                    this, details, "Historial de revisiones - " + question.getNombre(),
+                    JOptionPane.INFORMATION_MESSAGE
+            );
+        } catch (RuntimeException exception) {
+            JOptionPane.showMessageDialog(
+                    this, exception.getMessage(), "No se pudo consultar el historial",
+                    JOptionPane.WARNING_MESSAGE
+            );
+        }
+    }
+
 }

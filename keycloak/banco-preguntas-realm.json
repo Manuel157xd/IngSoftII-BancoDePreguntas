@@ -1,0 +1,38 @@
+{
+  "realm": "banco-preguntas",
+  "enabled": true,
+  "roles": {
+    "realm": [
+      { "name": "ADMINISTRADOR" },
+      { "name": "AUTOR_PREGUNTAS" },
+      { "name": "REVISOR" }
+    ]
+  },
+  "clients": [
+    {
+      "clientId": "banco-preguntas-desktop",
+      "name": "Banco de Preguntas Desktop",
+      "enabled": true,
+      "protocol": "openid-connect",
+      "publicClient": true,
+      "standardFlowEnabled": true,
+      "directAccessGrantsEnabled": true,
+      "protocolMappers": [
+        {
+          "name": "user_id",
+          "protocol": "openid-connect",
+          "protocolMapper": "oidc-usermodel-attribute-mapper",
+          "consentRequired": false,
+          "config": {
+            "user.attribute": "user_id",
+            "claim.name": "user_id",
+            "jsonType.label": "long",
+            "id.token.claim": "false",
+            "access.token.claim": "true",
+            "userinfo.token.claim": "true"
+          }
+        }
+      ]
+    }
+  ]
+}

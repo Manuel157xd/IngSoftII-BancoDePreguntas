@@ -9,7 +9,16 @@ public interface ReviewGateway {
 
     List<AssignedQuestion> listAssignedQuestions(String reviewerEmail);
 
+    List<ReviewHistory> listQuestionHistory(int questionId);
+
     void evaluate(int questionId, String reviewerEmail, String decision, String observation);
+
+    record ReviewHistory(
+            String reviewerEmail,
+            String decision,
+            String observation,
+            String evaluatedAt
+    ) {}
 
     record AssignedQuestion(
             int assignmentId,

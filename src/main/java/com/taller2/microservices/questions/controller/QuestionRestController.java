@@ -3,6 +3,7 @@ package com.taller2.microservices.questions.controller;
 import com.taller2.microservices.events.model.QuestionSubmittedEvent;
 import com.taller2.microservices.events.publisher.DomainEventPublisher;
 import com.taller2.microservices.questions.repository.QuestionMicroserviceRepository;
+import com.taller2.microservices.security.CurrentUser;
 import com.taller2.microservices.validation.facade.StructuralValidationFacade;
 import com.taller2.microservices.validation.model.ValidationRequest;
 import com.taller2.microservices.validation.model.ValidationResult;
@@ -77,6 +78,7 @@ public class QuestionRestController {
     @PostMapping
     @Operation(summary = "Crear pregunta DCE (HU1)", description = "Crea una pregunta usando el Patrón Builder tras validación estructural obligatoria.")
     public ResponseEntity<?> createQuestion(@RequestBody CreateQuestionDTO dto) {
+        int authorId = CurrentUser.userId();
         // 1. Validación estructural previa obligatoria (HU1 / Requisito 1)
         ValidationRequest vReq = new ValidationRequest(
                 dto.nombre(), dto.texto(), dto.contexto(), dto.opciones(),
@@ -105,7 +107,7 @@ public class QuestionRestController {
                 .conSubtema(dto.subtema())
                 .conNivelDificultad(dto.nivelDificultad() != null ? dto.nivelDificultad() : "Medio")
                 .conEstado(QuestionStatus.BORRADOR)
-                .conAutorId(dto.autorId())
+                .conAutorId(authorId)
                 .build();
 
         Question guardada = repository.save(question);
@@ -123,6 +125,12 @@ public class QuestionRestController {
             @RequestParam(value = "page", defaultValue = "0") int page,
             @RequestParam(value = "size", defaultValue = "10") int size
     ) {
+        if (page < 0 || size <= 0 || size > 100) {
+            return ResponseEntity.badRequest().body(Map.of("error", "La página y el tamaño son inválidos."));
+        }
+        if (CurrentUser.hasRole("AUTOR_PREGUNTAS")) {
+            autorId = CurrentUser.userId();
+        }
         List<Question> list = repository.findWithFilters(competencia, tema, nivel, estado, autorId, page, size);
         long total = repository.countWithFilters(competencia, tema, nivel, estado, autorId);
 
@@ -141,6 +149,10 @@ public class QuestionRestController {
     public ResponseEntity<?> getQuestionById(@PathVariable("id") int id) {
         Optional<Question> opt = repository.findById(id);
         if (opt.isEmpty()) {
+            return ResponseEntity.notFound().build();
+        }
+        if (CurrentUser.hasRole("AUTOR_PREGUNTAS")
+                && !isOwnedBy(opt.get(), CurrentUser.userId())) {
             return ResponseEntity.notFound().build();
         }
         return ResponseEntity.ok(toMap(opt.get()));
@@ -173,24 +185,22 @@ public class QuestionRestController {
         }
 
         Question question = opt.get();
-        if (request.autorId() != null && !question.getStateObject().permiteEdicion()
-                && question.getEstado() != QuestionStatus.BORRADOR && question.getEstado() != QuestionStatus.RECHAZADA) {
+        if (!CurrentUser.hasRole("AUTOR_PREGUNTAS")) {
+            return ResponseEntity.status(403).body(Map.of("error", "Solo los autores pueden editar preguntas."));
+        }
+        if (!isOwnedBy(question, CurrentUser.userId())) {
+            return ResponseEntity.notFound().build();
+        }
+        if (!question.getStateObject().permiteEdicion()) {
             return ResponseEntity.badRequest().body(Map.of(
                     "error", "La pregunta en estado '" + question.getStateObject().getNombre()
                             + "' no permite modificaciones por parte del autor."
             ));
         }
-        try {
-            QuestionStatus requestedStatus = QuestionStatus.valueOf(request.estado());
-            if (question.getEstado() != requestedStatus
-                    && requestedStatus == QuestionStatus.PENDIENTE_REVISION
-                    && question.getEstado() == QuestionStatus.BORRADOR) {
-                question.getStateObject().enviarARevision(question);
-            } else if (question.getEstado() != requestedStatus) {
-                question.setEstado(requestedStatus);
-            }
-        } catch (IllegalArgumentException exception) {
-            return ResponseEntity.badRequest().body(Map.of("error", "El estado indicado no es válido"));
+        if (!question.getEstado().name().equals(request.estado())) {
+            return ResponseEntity.badRequest().body(Map.of(
+                    "error", "El estado solo puede cambiarse mediante la transición correspondiente."
+            ));
         }
         question.setNombre(request.nombre());
         question.setTexto(request.texto());
@@ -203,8 +213,6 @@ public class QuestionRestController {
         question.setTema(request.tema());
         question.setSubtema(request.subtema());
         question.setNivelDificultad(request.nivelDificultad());
-        question.setRevisorAsignado(request.revisorAsignado());
-        question.setAutorId(request.autorId());
         repository.update(question);
         return ResponseEntity.ok(toMap(question));
     }
@@ -228,6 +236,9 @@ public class QuestionRestController {
         }
 
         Question q = opt.get();
+        if (!isOwnedBy(q, CurrentUser.userId())) {
+            return ResponseEntity.notFound().build();
+        }
         QuestionState state = q.getStateObject();
         try {
             state.enviarARevision(q);
@@ -249,8 +260,15 @@ public class QuestionRestController {
             @PathVariable("id") int id,
             @RequestBody AssignReviewersRequest request
     ) {
-        if (request.reviewerEmails() == null || request.reviewerEmails().isEmpty()
-                || request.reviewerEmails().size() > 3) {
+        List<String> reviewerEmails = request.reviewerEmails() == null ? List.of()
+                : request.reviewerEmails().stream()
+                        .filter(java.util.Objects::nonNull)
+                        .map(String::trim)
+                        .filter(email -> !email.isBlank())
+                        .distinct()
+                        .toList();
+        if (reviewerEmails.isEmpty() || reviewerEmails.size() > 3
+                || reviewerEmails.stream().anyMatch(email -> !email.contains("@"))) {
             return ResponseEntity.badRequest().body(Map.of("error", "Debe asignarse entre 1 y 3 revisores"));
         }
         Optional<Question> opt = repository.findById(id);
@@ -258,8 +276,13 @@ public class QuestionRestController {
             return ResponseEntity.notFound().build();
         }
         Question question = opt.get();
+        if (question.getEstado() != QuestionStatus.PENDIENTE_REVISION) {
+            return ResponseEntity.badRequest().body(Map.of(
+                    "error", "Solo se pueden asignar revisores a preguntas pendientes de revisión."
+            ));
+        }
         try {
-            question.getStateObject().asignarRevisores(question, String.join(", ", request.reviewerEmails()));
+            question.getStateObject().asignarRevisores(question, String.join(", ", reviewerEmails));
         } catch (IllegalStateException exception) {
             return ResponseEntity.badRequest().body(Map.of("error", exception.getMessage()));
         }
@@ -281,6 +304,11 @@ public class QuestionRestController {
             return ResponseEntity.notFound().build();
         }
         Question question = opt.get();
+        if (!isAssignedReviewer(question, CurrentUser.email())) {
+            return ResponseEntity.status(403).body(Map.of(
+                    "error", "Solo los revisores asignados pueden evaluar esta pregunta."
+            ));
+        }
         String decision = request.decision() == null ? "" : request.decision().trim().toUpperCase(Locale.ROOT);
         try {
             if ("APROBADA".equals(decision)) {
@@ -318,5 +346,17 @@ public class QuestionRestController {
         map.put("revisorAsignado", q.getRevisorAsignado());
         map.put("autorId", q.getAutorId());
         return map;
+    }
+
+    private static boolean isOwnedBy(Question question, int userId) {
+        return question.getAutorId() != null && question.getAutorId() == userId;
+    }
+
+    private static boolean isAssignedReviewer(Question question, String email) {
+        return question.getRevisorAsignado() != null && java.util.Arrays.stream(
+                        question.getRevisorAsignado().split("[,;]")
+                )
+                .map(String::trim)
+                .anyMatch(assigned -> assigned.equalsIgnoreCase(email));
     }
 }

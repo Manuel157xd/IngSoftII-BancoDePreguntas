@@ -3,6 +3,8 @@ package com.taller2.persistencia.remote;
 import com.taller2.negocio.model.Question;
 import com.taller2.negocio.model.QuestionStatus;
 import com.taller2.persistencia.repository.QuestionRepository;
+import com.taller2.seguridad.AccessTokenProvider;
+import com.taller2.seguridad.BearerTokenInterceptor;
 import org.springframework.core.ParameterizedTypeReference;
 import org.springframework.web.client.HttpClientErrorException;
 import org.springframework.web.client.RestClient;
@@ -21,7 +23,14 @@ public class MicroserviceQuestionRepository implements QuestionRepository {
     private final RestClient client;
 
     public MicroserviceQuestionRepository(String baseUrl) {
-        this.client = RestClient.builder().baseUrl(baseUrl).build();
+        this(baseUrl, new AccessTokenProvider());
+    }
+
+    public MicroserviceQuestionRepository(String baseUrl, AccessTokenProvider tokenProvider) {
+        this.client = RestClient.builder()
+                .baseUrl(baseUrl)
+                .requestInterceptor(new BearerTokenInterceptor(tokenProvider))
+                .build();
     }
 
     @Override

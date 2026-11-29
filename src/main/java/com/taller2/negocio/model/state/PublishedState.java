@@ -37,7 +37,7 @@ public class PublishedState implements QuestionState {
 
     @Override
     public void aprobar(Question question, String observacion) {
-        // Ya está publicada
+        throw new IllegalStateException("La pregunta publicada no puede volver a aprobarse.");
     }
 
     @Override

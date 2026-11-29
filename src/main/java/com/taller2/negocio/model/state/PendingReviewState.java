@@ -27,7 +27,7 @@ public class PendingReviewState implements QuestionState {
 
     @Override
     public void enviarARevision(Question question) {
-        // Ya se encuentra en este estado
+        throw new IllegalStateException("La pregunta ya está pendiente de revisión.");
     }
 
     @Override

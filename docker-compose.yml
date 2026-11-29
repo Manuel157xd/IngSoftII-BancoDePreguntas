@@ -1,0 +1,84 @@
+services:
+  keycloak:
+    image: quay.io/keycloak/keycloak:26.3.3
+    command: start-dev --import-realm
+    environment:
+      KC_BOOTSTRAP_ADMIN_USERNAME: ${KC_BOOTSTRAP_ADMIN_USERNAME:?Set KC_BOOTSTRAP_ADMIN_USERNAME in .env}
+      KC_BOOTSTRAP_ADMIN_PASSWORD: ${KC_BOOTSTRAP_ADMIN_PASSWORD:?Set KC_BOOTSTRAP_ADMIN_PASSWORD in .env}
+      KC_HOSTNAME: http://localhost:${KEYCLOAK_HOST_PORT:-8080}
+      KC_HEALTH_ENABLED: "true"
+    ports:
+      - "${KEYCLOAK_HOST_PORT:-8080}:8080"
+    volumes:
+      - keycloak_data:/opt/keycloak/data
+      - ./keycloak/banco-preguntas-realm.json:/opt/keycloak/data/import/banco-preguntas-realm.json:ro
+    restart: unless-stopped
+
+  questions:
+    build: .
+    command: ["--app.service=questions", "--spring.profiles.active=distributed", "--server.port=8081"]
+    environment:
+      KEYCLOAK_ISSUER_URI: http://localhost:${KEYCLOAK_HOST_PORT:-8080}/realms/banco-preguntas
+      KEYCLOAK_JWK_SET_URI: http://keycloak:8080/realms/banco-preguntas/protocol/openid-connect/certs
+      SERVICES_NOTIFICATIONS_BASE_URL: http://notifications:8083
+    ports:
+      - "8081:8081"
+    volumes:
+      - questions_data:/data
+    depends_on:
+      - keycloak
+      - notifications
+    restart: unless-stopped
+
+  reviews:
+    build: .
+    command: ["--app.service=reviews", "--spring.profiles.active=distributed", "--server.port=8082"]
+    environment:
+      KEYCLOAK_ISSUER_URI: http://localhost:${KEYCLOAK_HOST_PORT:-8080}/realms/banco-preguntas
+      KEYCLOAK_JWK_SET_URI: http://keycloak:8080/realms/banco-preguntas/protocol/openid-connect/certs
+      SERVICES_QUESTIONS_BASE_URL: http://questions:8081
+      SERVICES_NOTIFICATIONS_BASE_URL: http://notifications:8083
+    ports:
+      - "8082:8082"
+    volumes:
+      - reviews_data:/data
+    depends_on:
+      - keycloak
+      - questions
+      - notifications
+    restart: unless-stopped
+
+  notifications:
+    build: .
+    command: ["--app.service=notifications", "--spring.profiles.active=distributed", "--server.port=8083"]
+    environment:
+      KEYCLOAK_ISSUER_URI: http://localhost:${KEYCLOAK_HOST_PORT:-8080}/realms/banco-preguntas
+      KEYCLOAK_JWK_SET_URI: http://keycloak:8080/realms/banco-preguntas/protocol/openid-connect/certs
+    ports:
+      - "8083:8083"
+    volumes:
+      - notifications_data:/data
+    depends_on:
+      - keycloak
+    restart: unless-stopped
+
+  identity:
+    build: .
+    command: ["--app.service=identity", "--spring.profiles.active=distributed", "--server.port=8084"]
+    environment:
+      KEYCLOAK_ISSUER_URI: http://localhost:${KEYCLOAK_HOST_PORT:-8080}/realms/banco-preguntas
+      KEYCLOAK_JWK_SET_URI: http://keycloak:8080/realms/banco-preguntas/protocol/openid-connect/certs
+    ports:
+      - "8084:8084"
+    volumes:
+      - identity_data:/data
+    depends_on:
+      - keycloak
+    restart: unless-stopped
+
+volumes:
+  keycloak_data:
+  questions_data:
+  reviews_data:
+  notifications_data:
+  identity_data:

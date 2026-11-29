@@ -4,8 +4,6 @@ import com.taller2.microservices.identity.repository.IdentityMicroserviceReposit
 import com.taller2.negocio.model.EstadoUsuario;
 import com.taller2.negocio.model.Rol;
 import com.taller2.negocio.model.Usuario;
-import com.taller2.seguridad.Argon2PasswordHasher;
-import com.taller2.seguridad.PasswordHasher;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import org.springframework.http.ResponseEntity;
@@ -23,36 +21,14 @@ import java.util.Optional;
 public class IdentityRestController {
 
     private final IdentityMicroserviceRepository repository;
-    private final PasswordHasher passwordHasher = new Argon2PasswordHasher();
 
     public IdentityRestController(IdentityMicroserviceRepository repository) {
         this.repository = repository;
     }
 
-    public record LoginRequest(String correo, String password) {}
     public record RegisterRequest(String nombre, String correo, String password, String rol, String estado) {}
     public record UpdateUserRequest(String nombre, String rol, String estado) {}
     public record UserResponse(int id, String login, String nombreCompleto, String rol, String estado) {}
-
-    @PostMapping("/login")
-    @Operation(summary = "Autenticación de usuario", description = "Valida credenciales y retorna datos de usuario y rol")
-    public ResponseEntity<?> login(@RequestBody LoginRequest req) {
-        Optional<Usuario> opt = repository.findByLogin(req.correo());
-        if (opt.isEmpty()) {
-            return ResponseEntity.status(401).body(Map.of("error", "Credenciales incorrectas"));
-        }
-        Usuario u = opt.get();
-        if (u.getEstado() != EstadoUsuario.ACTIVO || !passwordMatches(req.password(), u.getPasswordHash())) {
-            return ResponseEntity.status(401).body(Map.of("error", "Credenciales incorrectas"));
-        }
-        return ResponseEntity.ok(Map.of(
-                "id", u.getId(),
-                "nombre", u.getNombreCompleto(),
-                "correo", u.getLogin(),
-                "rol", u.getRol().name(),
-                "token", "jwt-mock-token-" + u.getId()
-        ));
-    }
 
     @PostMapping("/register")
     @Operation(summary = "Registro de usuario", description = "Registra un nuevo autor, revisor o administrador")
@@ -146,13 +122,4 @@ public class IdentityRestController {
         return ResponseEntity.noContent().build();
     }
 
-    private boolean passwordMatches(String supplied, String stored) {
-        if (supplied == null || stored == null) {
-            return false;
-        }
-        if (stored.startsWith("$argon2")) {
-            return passwordHasher.verificar(supplied, stored);
-        }
-        return stored.equals(supplied);
-    }
 }

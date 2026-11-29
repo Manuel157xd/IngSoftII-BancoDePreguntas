@@ -69,4 +69,15 @@ class QuestionStateTest {
         // Intentar asignar revisores a un borrador debe fallar
         assertThrows(IllegalStateException.class, () -> q.getStateObject().asignarRevisores(q, "revisor@unicauca.edu.co"));
     }
+
+    @Test
+    void noPermiteRepetirTransicionesNiAsignarRevisoresFueraDePendiente() {
+        Question q = crearPreguntaBorrador();
+        q.getStateObject().enviarARevision(q);
+
+        assertThrows(IllegalStateException.class, () -> q.getStateObject().enviarARevision(q));
+        q.getStateObject().asignarRevisores(q, "revisor@example.edu");
+        assertThrows(IllegalStateException.class,
+                () -> q.getStateObject().asignarRevisores(q, "otro@example.edu"));
+    }
 }

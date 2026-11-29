@@ -84,6 +84,12 @@ public class UsuarioService {
         return usuario;
     }
 
+    public void cerrarSesion() {
+        if (credentialAuthenticator != null) {
+            credentialAuthenticator.cerrarSesion();
+        }
+    }
+
     public void actualizarUsuario(Usuario usuario) {
         if (usuario == null) {
             throw new IllegalArgumentException("El usuario no puede ser nulo.");
@@ -97,6 +103,10 @@ public class UsuarioService {
 
     public List<Usuario> listarUsuarios() {
         return usuarioRepository.listarTodos();
+    }
+
+    public List<Usuario> listarRevisores() {
+        return usuarioRepository.listarRevisores();
     }
 
     public void actualizarUsuario(Usuario usuario, String nuevaPassword) {

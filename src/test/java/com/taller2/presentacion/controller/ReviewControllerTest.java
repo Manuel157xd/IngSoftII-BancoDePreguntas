@@ -31,6 +31,11 @@ class ReviewControllerTest {
             }
 
             @Override
+            public List<ReviewHistory> listQuestionHistory(int questionId) {
+                return List.of();
+            }
+
+            @Override
             public void evaluate(int questionId, String reviewerEmail, String decision, String observation) {}
         };
 
@@ -53,6 +58,11 @@ class ReviewControllerTest {
 
             @Override
             public List<AssignedQuestion> listAssignedQuestions(String reviewerEmail) {
+                return List.of();
+            }
+
+            @Override
+            public List<ReviewHistory> listQuestionHistory(int questionId) {
                 return List.of();
             }
 

@@ -46,6 +46,11 @@ public class QuestionService {
         return repository.listarTodas(); 
     }
 
+    public List<Question> listarTodasPorAutor(int autorId) {
+        validarAutorId(autorId);
+        return repository.listarPorAutor(autorId);
+    }
+
     public List<Question> listarPorEstado(QuestionStatus estado) {
         return repository.listarPorEstado(estado);
     }
@@ -121,8 +126,11 @@ public class QuestionService {
 
     public void guardar(Question question, Usuario actor) {
         validarActor(actor);
+        if (actor.getRol() != Rol.AUTOR_PREGUNTAS) {
+            throw new IllegalArgumentException("Solo un autor puede crear preguntas.");
+        }
         questionPolicy.validar(question);
-        validarEstadoDeAutor(actor, question.getEstado());
+        validarEstadoDeAutor(question.getEstado());
         question.setAutorId(actor.getId());
         repository.guardar(question);
         support.firePropertyChange(STATUS_PROPERTY, null, question.getEstado());
@@ -134,13 +142,19 @@ public class QuestionService {
 
     public void actualizar(Question question, Usuario actor) {
         validarActor(actor);
+        if (actor.getRol() != Rol.AUTOR_PREGUNTAS) {
+            throw new IllegalArgumentException("Solo un autor puede editar preguntas.");
+        }
         questionPolicy.validar(question);
         Question persisted = repository.buscarPorId(question.getId())
                 .orElseThrow(() -> new IllegalArgumentException("La pregunta ya no existe."));
         validarPropiedad(persisted, actor);
-        if (actor.getRol() == Rol.AUTOR_PREGUNTAS && !persisted.getStateObject().permiteEdicion()) {
+        if (!persisted.getStateObject().permiteEdicion()) {
             throw new IllegalStateException("La pregunta en estado '" + persisted.getStateObject().getNombre()
                     + "' no permite modificaciones por parte del autor.");
+        }
+        if (question.getEstado() != persisted.getEstado()) {
+            throw new IllegalArgumentException("El estado solo puede cambiarse mediante la transición correspondiente.");
         }
         question.setAutorId(persisted.getAutorId());
         repository.actualizar(question);
@@ -154,25 +168,37 @@ public class QuestionService {
             throw new IllegalArgumentException("La pregunta y el estado son obligatorios.");
         }
         validarActor(actor);
+        if (actor.getRol() != Rol.AUTOR_PREGUNTAS) {
+            throw new IllegalArgumentException("Solo el autor puede enviar su pregunta a revisión.");
+        }
         Question persisted = repository.buscarPorId(question.getId())
                 .orElseThrow(() -> new IllegalArgumentException("La pregunta ya no existe."));
         validarPropiedad(persisted, actor);
-        if (actor.getRol() == Rol.AUTOR_PREGUNTAS) {
-            validarEstadoDeAutor(actor, nuevoEstado);
-        } else if (actor.getRol() != Rol.ADMINISTRADOR && actor.getRol() != Rol.REVISOR) {
-            throw new IllegalArgumentException("Tu rol no puede cambiar el estado de preguntas.");
-        }
         QuestionStatus anterior = persisted.getEstado();
-        if (anterior == nuevoEstado) {
-            return;
+        if (nuevoEstado != QuestionStatus.PENDIENTE_REVISION) {
+            throw new IllegalArgumentException(
+                    "El autor solo puede enviar preguntas a Pendiente de revisión."
+            );
         }
-        persisted.setEstado(nuevoEstado);
+        persisted.getStateObject().enviarARevision(persisted);
         repository.actualizar(persisted);
-        question.setEstado(nuevoEstado);
+        if (question != persisted) {
+            question.getStateObject().enviarARevision(question);
+        }
         support.firePropertyChange(STATUS_PROPERTY, anterior, nuevoEstado);
     }
 
     public void asignarRevisorYNotificar(Question question, String email, Usuario actor) {
+        List<String> reviewerEmails = email == null
+                ? List.of()
+                : java.util.Arrays.stream(email.split("[,;]"))
+                        .map(String::trim)
+                        .filter(value -> !value.isBlank())
+                        .toList();
+        asignarRevisoresYNotificar(question, reviewerEmails, actor);
+    }
+
+    public void asignarRevisoresYNotificar(Question question, List<String> emails, Usuario actor) {
         validarActor(actor);
         if (actor.getRol() != Rol.ADMINISTRADOR) {
             throw new IllegalArgumentException("Solo un administrador puede asignar revisores.");
@@ -185,39 +211,40 @@ public class QuestionService {
         if (persisted.getEstado() != QuestionStatus.PENDIENTE_REVISION) {
             throw new IllegalArgumentException("La pregunta debe estar pendiente de revisión.");
         }
-        if (email == null || email.isBlank()) {
-            throw new IllegalArgumentException("Ingrese al menos un email válido del revisor.");
+        List<String> reviewerEmails = emails == null ? List.of() : emails.stream()
+                .filter(java.util.Objects::nonNull)
+                .map(String::trim)
+                .filter(value -> !value.isBlank())
+                .distinct()
+                .toList();
+        if (reviewerEmails.isEmpty() || reviewerEmails.size() > 3
+                || reviewerEmails.stream().anyMatch(value -> !value.contains("@"))) {
+            throw new IllegalArgumentException("Seleccione entre 1 y 3 revisores con correos válidos y distintos.");
         }
+        persisted.getStateObject().asignarRevisores(persisted, String.join(", ", reviewerEmails));
         if (reviewGateway != null) {
-            List<String> reviewerEmails = java.util.Arrays.stream(email.split("[,;]"))
-                    .map(String::trim)
-                    .filter(value -> !value.isBlank())
-                    .toList();
-            if (reviewerEmails.isEmpty() || reviewerEmails.size() > 3
-                    || reviewerEmails.stream().anyMatch(value -> !value.contains("@"))) {
-                throw new IllegalArgumentException(
-                        "Ingrese entre 1 y 3 correos válidos, separados por coma."
-                );
-            }
             QuestionStatus newStatus = reviewGateway.assignReviewers(
                     persisted.getId(), reviewerEmails
             );
-            persisted.setRevisorAsignado(String.join(", ", reviewerEmails));
-            persisted.setEstado(newStatus);
-            question.setRevisorAsignado(persisted.getRevisorAsignado());
-            question.setEstado(newStatus);
+            if (newStatus != persisted.getEstado()) {
+                throw new IllegalStateException("El servicio de revisión devolvió una transición de estado inesperada.");
+            }
+            if (question != persisted) {
+                question.getStateObject().asignarRevisores(question, String.join(", ", reviewerEmails));
+            }
             support.firePropertyChange(STATUS_PROPERTY, QuestionStatus.PENDIENTE_REVISION, newStatus);
             return;
         }
-        if (email == null || email.isBlank() || !email.contains("@")) {
-            throw new IllegalArgumentException("Ingrese un email válido del revisor.");
-        }
-        persisted.setRevisorAsignado(email);
-        question.setRevisorAsignado(email);
         repository.actualizar(persisted);
-        System.out.println("Enviando email a: " + email);
-        System.out.println("Asunto: Nueva pregunta asignada para revisión");
-        System.out.println("Cuerpo: Tiene una nueva pregunta en estado 'Pendiente de revisión' con ID " + question.getId());
+        if (question != persisted) {
+            question.getStateObject().asignarRevisores(question, String.join(", ", reviewerEmails));
+        }
+        reviewerEmails.forEach(reviewerEmail -> {
+            System.out.println("Enviando email a: " + reviewerEmail);
+            System.out.println("Asunto: Nueva pregunta asignada para revisión");
+            System.out.println("Cuerpo: Tiene una nueva pregunta en estado 'Pendiente de revisión' con ID "
+                    + question.getId());
+        });
     }
 
     private void validarActor(Usuario actor) {
@@ -233,17 +260,16 @@ public class QuestionService {
     }
 
     private void validarPropiedad(Question question, Usuario actor) {
-        if (actor.getRol() != Rol.ADMINISTRADOR && actor.getRol() != Rol.REVISOR
-                && (question.getAutorId() == null || question.getAutorId() != actor.getId())) {
+        if (question.getAutorId() == null || question.getAutorId() != actor.getId()) {
             throw new IllegalArgumentException("Solo puedes editar tus propias preguntas.");
         }
     }
 
-    private void validarEstadoDeAutor(Usuario actor, QuestionStatus estado) {
-        if (actor.getRol() == Rol.AUTOR_PREGUNTAS
-                && estado != QuestionStatus.BORRADOR
-                && estado != QuestionStatus.PENDIENTE_REVISION) {
-            throw new IllegalArgumentException("Un autor solo puede guardar borradores o enviar preguntas a revisión.");
+    private void validarEstadoDeAutor(QuestionStatus estado) {
+        if (estado != QuestionStatus.BORRADOR) {
+            throw new IllegalArgumentException(
+                    "Las preguntas nuevas se guardan como borrador y se envían a revisión con su transición."
+            );
         }
     }
 }

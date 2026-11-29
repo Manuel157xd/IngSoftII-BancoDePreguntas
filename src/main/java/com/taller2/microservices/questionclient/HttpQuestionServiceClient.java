@@ -5,6 +5,7 @@ import org.springframework.context.annotation.Profile;
 import org.springframework.stereotype.Component;
 import org.springframework.web.client.HttpClientErrorException;
 import org.springframework.web.client.RestClient;
+import com.taller2.microservices.security.ForwardedBearerTokenInterceptor;
 import org.springframework.core.ParameterizedTypeReference;
 
 import java.util.List;
@@ -21,7 +22,10 @@ public class HttpQuestionServiceClient implements QuestionServiceClient {
             RestClient.Builder builder,
             @Value("${services.questions.base-url:http://localhost:8081}") String questionBaseUrl
     ) {
-        this.restClient = builder.baseUrl(questionBaseUrl).build();
+        this.restClient = builder
+                .baseUrl(questionBaseUrl)
+                .requestInterceptor(new ForwardedBearerTokenInterceptor())
+                .build();
     }
 
     @Override

@@ -2,6 +2,8 @@ package com.taller2.persistencia.remote;
 
 import com.taller2.negocio.model.QuestionStatus;
 import com.taller2.negocio.service.ReviewGateway;
+import com.taller2.seguridad.AccessTokenProvider;
+import com.taller2.seguridad.BearerTokenInterceptor;
 import org.springframework.core.ParameterizedTypeReference;
 import org.springframework.web.client.RestClient;
 import org.springframework.web.client.RestClientResponseException;
@@ -18,7 +20,14 @@ public class MicroserviceReviewClient implements ReviewGateway {
     private final RestClient client;
 
     public MicroserviceReviewClient(String baseUrl) {
-        client = RestClient.builder().baseUrl(baseUrl).build();
+        this(baseUrl, new AccessTokenProvider());
+    }
+
+    public MicroserviceReviewClient(String baseUrl, AccessTokenProvider tokenProvider) {
+        client = RestClient.builder()
+                .baseUrl(baseUrl)
+                .requestInterceptor(new BearerTokenInterceptor(tokenProvider))
+                .build();
     }
 
     @Override
@@ -41,6 +50,23 @@ public class MicroserviceReviewClient implements ReviewGateway {
             throw new RemoteServiceException("Revisión devolvió una respuesta vacía.", null);
         }
         return response.stream().map(MicroserviceReviewClient::toAssignedQuestion).toList();
+    }
+
+    @Override
+    public List<ReviewHistory> listQuestionHistory(int questionId) {
+        List<Map<String, Object>> response = exchange(() -> client.get()
+                .uri("/api/reviews/questions/{questionId}/history", questionId)
+                .retrieve()
+                .body(LIST_TYPE));
+        if (response == null) {
+            throw new RemoteServiceException("Revisión devolvió un historial vacío.", null);
+        }
+        return response.stream().map(value -> new ReviewHistory(
+                requiredText(value, "revisorEmail"),
+                requiredText(value, "decision"),
+                requiredText(value, "observaciones"),
+                requiredText(value, "fechaEvaluacion")
+        )).toList();
     }
 
     @Override

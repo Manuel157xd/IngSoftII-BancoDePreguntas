@@ -8,6 +8,7 @@ import org.springframework.beans.factory.annotation.Value;
 import org.springframework.context.annotation.Profile;
 import org.springframework.stereotype.Component;
 import org.springframework.web.client.RestClient;
+import com.taller2.microservices.security.ForwardedBearerTokenInterceptor;
 
 import java.util.List;
 
@@ -21,7 +22,10 @@ public class HttpDomainEventPublisher implements DomainEventPublisher {
             RestClient.Builder builder,
             @Value("${services.notifications.base-url:http://localhost:8083}") String notificationBaseUrl
     ) {
-        this.restClient = builder.baseUrl(notificationBaseUrl).build();
+        this.restClient = builder
+                .baseUrl(notificationBaseUrl)
+                .requestInterceptor(new ForwardedBearerTokenInterceptor())
+                .build();
     }
 
     @Override

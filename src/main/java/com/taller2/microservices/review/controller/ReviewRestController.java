@@ -6,6 +6,7 @@ import com.taller2.microservices.events.publisher.DomainEventPublisher;
 import com.taller2.microservices.questionclient.QuestionServiceClient;
 import com.taller2.microservices.questionclient.QuestionSnapshot;
 import com.taller2.microservices.review.repository.ReviewMicroserviceRepository;
+import com.taller2.microservices.security.CurrentUser;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import org.springframework.http.ResponseEntity;
@@ -99,6 +100,9 @@ public class ReviewRestController {
     @GetMapping("/assigned/{revisorEmail}")
     @Operation(summary = "Listar preguntas asignadas al revisor (HU5)", description = "Consulta asignaciones y obtiene los detalles del servicio de preguntas.")
     public ResponseEntity<?> getAssignedQuestions(@PathVariable("revisorEmail") String reviewerEmail) {
+        if (!CurrentUser.email().equalsIgnoreCase(reviewerEmail.trim())) {
+            return ResponseEntity.status(403).body(Map.of("error", "Solo puedes consultar tus asignaciones."));
+        }
         List<ReviewMicroserviceRepository.ReviewAssignment> assignments =
                 reviewRepository.findByRevisor(reviewerEmail);
         List<Map<String, Object>> result = new ArrayList<>();
@@ -129,6 +133,21 @@ public class ReviewRestController {
         return ResponseEntity.ok(result);
     }
 
+    @GetMapping("/questions/{questionId}/history")
+    @Operation(summary = "Consultar historial de revisiones", description = "Retorna todas las evaluaciones y observaciones asociadas a una pregunta.")
+    public ResponseEntity<?> getQuestionHistory(@PathVariable int questionId) {
+        var question = questionService.findById(questionId);
+        if (question.isEmpty()) {
+            return ResponseEntity.notFound().build();
+        }
+        if (!CurrentUser.hasRole("ADMINISTRADOR")
+                && (question.get().autorId() == null
+                || question.get().autorId() != CurrentUser.userId())) {
+            return ResponseEntity.notFound().build();
+        }
+        return ResponseEntity.ok(reviewRepository.findHistoryByPreguntaId(questionId));
+    }
+
     @PostMapping("/evaluate")
     @Operation(summary = "Evaluar pregunta con observaciones (HU5)", description = "Registra el resultado y envía un evento HTTP al servicio de notificaciones.")
     public ResponseEntity<?> evaluateQuestion(@RequestBody EvaluateQuestionDTO dto) {
@@ -137,6 +156,10 @@ public class ReviewRestController {
         }
         if (dto.revisorEmail() == null || dto.revisorEmail().isBlank() || dto.decision() == null) {
             return ResponseEntity.badRequest().body(Map.of("error", "El revisor y la decisión son obligatorios"));
+        }
+        String reviewerEmail = CurrentUser.email();
+        if (!reviewerEmail.equalsIgnoreCase(dto.revisorEmail().trim())) {
+            return ResponseEntity.status(403).body(Map.of("error", "Solo puedes evaluar como tu usuario."));
         }
 
         var questionOpt = questionService.findById(dto.preguntaId());

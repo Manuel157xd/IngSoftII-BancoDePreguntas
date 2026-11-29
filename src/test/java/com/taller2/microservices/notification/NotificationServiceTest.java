@@ -10,7 +10,12 @@ import com.taller2.microservices.notification.factory.ReviewerAssignmentNotifica
 import com.taller2.microservices.notification.repository.NotificationRepository;
 import org.springframework.http.HttpStatus;
 import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
+import org.springframework.security.core.authority.SimpleGrantedAuthority;
+import org.springframework.security.core.context.SecurityContextHolder;
+import org.springframework.security.oauth2.jwt.Jwt;
+import org.springframework.security.oauth2.server.resource.authentication.JwtAuthenticationToken;
 
 import java.io.File;
 import java.util.List;
@@ -36,6 +41,12 @@ class NotificationServiceTest {
                 List.of(new ReviewerAssignmentNotificationFactory(), new QuestionEvaluatedNotificationFactory())
         );
         eventBus.subscribe(notificationService::handleEvent);
+        authenticate("revisor@unicauca.edu.co", 4, "REVISOR");
+    }
+
+    @AfterEach
+    void clearSecurityContext() {
+        SecurityContextHolder.clearContext();
     }
 
     @Test
@@ -107,7 +118,9 @@ class NotificationServiceTest {
                 List.of("revisor@unicauca.edu.co"), null, null, null, null
         );
 
+        authenticate("admin@unicauca.edu.co", 1, "ADMINISTRADOR");
         assertEquals(HttpStatus.OK, controller.receiveEvent(event).getStatusCode());
+        authenticate("revisor@unicauca.edu.co", 4, "REVISOR");
         var inbox = controller.getInbox("REVISOR@unicauca.edu.co");
         assertEquals(HttpStatus.OK, inbox.getStatusCode());
         assertEquals(1, repository.findByRecipient("revisor@unicauca.edu.co").size());
@@ -118,5 +131,24 @@ class NotificationServiceTest {
                         new NotificationEventController.ReadNotificationRequest("revisor@unicauca.edu.co"))
                         .getStatusCode());
         assertTrue(repository.findByRecipient("revisor@unicauca.edu.co").get(0).read());
+    }
+
+    @Test
+    void noPermiteConsultarLaBandejaDeOtroUsuario() {
+        var response = new NotificationEventController(notificationService, repository)
+                .getInbox("otro@unicauca.edu.co");
+        assertEquals(HttpStatus.FORBIDDEN, response.getStatusCode());
+    }
+
+    private static void authenticate(String email, int userId, String role) {
+        Jwt jwt = Jwt.withTokenValue("test-token")
+                .header("alg", "none")
+                .subject(email)
+                .claim("email", email)
+                .claim("user_id", userId)
+                .build();
+        SecurityContextHolder.getContext().setAuthentication(new JwtAuthenticationToken(
+                jwt, List.of(new SimpleGrantedAuthority("ROLE_" + role))
+        ));
     }
 }

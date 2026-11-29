@@ -92,10 +92,12 @@ public class IdentityMicroserviceRepository {
 
     public List<Usuario> findByRol(Rol rol) {
         List<Usuario> list = new ArrayList<>();
-        String sql = "SELECT id, login, nombre_completo, password_hash, rol, estado FROM usuarios WHERE rol = ?";
+        String sql = "SELECT id, login, nombre_completo, password_hash, rol, estado "
+                + "FROM usuarios WHERE rol = ? AND estado = ?";
         try (Connection conn = DriverManager.getConnection(dbUrl);
              PreparedStatement ps = conn.prepareStatement(sql)) {
             ps.setString(1, rol.name());
+            ps.setString(2, EstadoUsuario.ACTIVO.name());
             try (ResultSet rs = ps.executeQuery()) {
                 while (rs.next()) {
                     list.add(mapRow(rs));

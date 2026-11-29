@@ -3,6 +3,8 @@ package com.taller2.persistencia.remote;
 import com.taller2.negocio.model.Rol;
 import com.taller2.negocio.model.Usuario;
 import com.taller2.negocio.service.NotificationGateway;
+import com.taller2.seguridad.AccessTokenProvider;
+import com.taller2.seguridad.BearerTokenInterceptor;
 import org.springframework.core.ParameterizedTypeReference;
 import org.springframework.web.client.RestClient;
 import org.springframework.web.client.RestClientResponseException;
@@ -18,7 +20,14 @@ public class MicroserviceNotificationClient implements NotificationGateway {
     private final RestClient client;
 
     public MicroserviceNotificationClient(String baseUrl) {
-        client = RestClient.builder().baseUrl(baseUrl).build();
+        this(baseUrl, new AccessTokenProvider());
+    }
+
+    public MicroserviceNotificationClient(String baseUrl, AccessTokenProvider tokenProvider) {
+        client = RestClient.builder()
+                .baseUrl(baseUrl)
+                .requestInterceptor(new BearerTokenInterceptor(tokenProvider))
+                .build();
     }
 
     @Override

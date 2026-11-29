@@ -32,22 +32,25 @@ public class UnderReviewState implements QuestionState {
 
     @Override
     public void asignarRevisores(Question question, String revisor) {
-        question.setRevisorAsignado(revisor);
+        throw new IllegalStateException("Solo se pueden asignar revisores a una pregunta pendiente de revisión.");
     }
 
     @Override
     public void aprobar(Question question, String observacion) {
-        if (observacion != null && !observacion.isBlank()) {
-            question.setJustificacion(question.getJustificacion() + " [Obs. Aprobación: " + observacion + "]");
-        }
+        guardarObservacion(question, observacion, "Aprobación");
         question.setEstado(QuestionStatus.APROBADA);
     }
 
     @Override
     public void rechazar(Question question, String observacion) {
-        if (observacion != null && !observacion.isBlank()) {
-            question.setJustificacion(question.getJustificacion() + " [Obs. Rechazo: " + observacion + "]");
-        }
+        guardarObservacion(question, observacion, "Rechazo");
         question.setEstado(QuestionStatus.RECHAZADA);
+    }
+
+    private void guardarObservacion(Question question, String observacion, String decision) {
+        if (observacion != null && !observacion.isBlank()) {
+            String justification = question.getJustificacion() == null ? "" : question.getJustificacion();
+            question.setJustificacion(justification + " [Obs. " + decision + ": " + observacion + "]");
+        }
     }
 }

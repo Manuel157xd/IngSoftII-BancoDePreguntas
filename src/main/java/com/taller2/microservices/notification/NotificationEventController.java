@@ -2,6 +2,7 @@ package com.taller2.microservices.notification;
 
 import com.taller2.microservices.events.publisher.EventEnvelope;
 import com.taller2.microservices.notification.repository.NotificationRepository;
+import com.taller2.microservices.security.CurrentUser;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import org.springframework.http.ResponseEntity;
@@ -43,6 +44,15 @@ public class NotificationEventController {
                 || envelope.eventType() == null || envelope.eventType().isBlank()) {
             return ResponseEntity.badRequest().body(Map.of("error", "El evento requiere id y tipo"));
         }
+        boolean permittedEvent = switch (envelope.eventType()) {
+            case "REVIEWERS_ASSIGNED" -> CurrentUser.hasRole("ADMINISTRADOR");
+            case "QUESTION_EVALUATED" -> CurrentUser.hasRole("REVISOR");
+            case "QUESTION_SUBMITTED_FOR_REVIEW" -> CurrentUser.hasRole("AUTOR_PREGUNTAS");
+            default -> false;
+        };
+        if (!permittedEvent) {
+            return ResponseEntity.status(403).body(Map.of("error", "No puedes publicar este tipo de evento."));
+        }
         try {
             notificationService.handleEvent(envelope);
         } catch (IllegalArgumentException exception) {
@@ -60,7 +70,11 @@ public class NotificationEventController {
         if (recipient == null || recipient.isBlank()) {
             return ResponseEntity.badRequest().body(Map.of("error", "El destinatario es obligatorio"));
         }
-        return ResponseEntity.ok(repository.findByRecipient(normalizeRecipient(recipient)));
+        String expectedRecipient = expectedRecipient();
+        if (!expectedRecipient.equalsIgnoreCase(normalizeRecipient(recipient))) {
+            return ResponseEntity.status(403).body(Map.of("error", "Solo puedes consultar tu propia bandeja."));
+        }
+        return ResponseEntity.ok(repository.findByRecipient(expectedRecipient));
     }
 
     @PatchMapping("/{id}/read")
@@ -72,7 +86,11 @@ public class NotificationEventController {
         if (request == null || request.recipient() == null || request.recipient().isBlank()) {
             return ResponseEntity.badRequest().body(Map.of("error", "El destinatario es obligatorio"));
         }
-        if (!repository.markRead(id, normalizeRecipient(request.recipient()))) {
+        String expectedRecipient = expectedRecipient();
+        if (!expectedRecipient.equalsIgnoreCase(normalizeRecipient(request.recipient()))) {
+            return ResponseEntity.status(403).body(Map.of("error", "Solo puedes modificar tu propia bandeja."));
+        }
+        if (!repository.markRead(id, expectedRecipient)) {
             return ResponseEntity.notFound().build();
         }
         return ResponseEntity.noContent().build();
@@ -83,5 +101,12 @@ public class NotificationEventController {
         return trimmed.regionMatches(true, 0, "USER_ID:", 0, "USER_ID:".length())
                 ? "USER_ID:" + trimmed.substring("USER_ID:".length())
                 : trimmed.toLowerCase(java.util.Locale.ROOT);
+    }
+
+    private String expectedRecipient() {
+        if (CurrentUser.hasRole("REVISOR")) {
+            return CurrentUser.email();
+        }
+        return "USER_ID:" + CurrentUser.userId();
     }
 }

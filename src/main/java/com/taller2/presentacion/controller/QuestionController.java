@@ -34,6 +34,14 @@ public class QuestionController {
         return questionService.contarPorFiltro(filtro);
     }
 
+    public List<Question> listarTodas(Usuario actor) {
+        validarActor(actor);
+        if (actor.getRol() == Rol.AUTOR_PREGUNTAS) {
+            return questionService.listarTodasPorAutor(actor.getId());
+        }
+        return questionService.listarTodas();
+    }
+
     public List<Question> listarPorEstado(Usuario actor, QuestionStatus estado) {
         validarActor(actor);
         if (actor.getRol() == Rol.AUTOR_PREGUNTAS) {
@@ -60,6 +68,11 @@ public class QuestionController {
     public void asignarRevisor(Usuario actor, Question question, String email) {
         validarActor(actor);
         questionService.asignarRevisorYNotificar(question, email, actor);
+    }
+
+    public void asignarRevisores(Usuario actor, Question question, List<String> emails) {
+        validarActor(actor);
+        questionService.asignarRevisoresYNotificar(question, emails, actor);
     }
 
     public boolean puedeAsignarRevisor(Usuario actor) {

@@ -68,6 +68,13 @@
             <version>3.4.0</version>
         </dependency>
 
+        <!-- JWT validation and role-based authorization for the REST services -->
+        <dependency>
+            <groupId>org.springframework.boot</groupId>
+            <artifactId>spring-boot-starter-oauth2-resource-server</artifactId>
+            <version>3.4.0</version>
+        </dependency>
+
         <!-- Swagger OpenAPI UI -->
         <dependency>
             <groupId>org.springdoc</groupId>
@@ -124,6 +131,13 @@
                 <configuration>
                     <mainClass>com.taller2.microservices.runtime.ServiceLauncherApplication</mainClass>
                 </configuration>
+                <executions>
+                    <execution>
+                        <goals>
+                            <goal>repackage</goal>
+                        </goals>
+                    </execution>
+                </executions>
             </plugin>
 
         </plugins>

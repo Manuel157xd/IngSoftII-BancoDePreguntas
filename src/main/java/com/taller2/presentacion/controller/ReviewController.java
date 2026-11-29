@@ -15,6 +15,10 @@ public class ReviewController {
         return reviewGateway.listAssignedQuestions(reviewerEmail);
     }
 
+    public List<ReviewGateway.ReviewHistory> listQuestionHistory(int questionId) {
+        return reviewGateway.listQuestionHistory(questionId);
+    }
+
     public void evaluate(
             int questionId,
             String reviewerEmail,

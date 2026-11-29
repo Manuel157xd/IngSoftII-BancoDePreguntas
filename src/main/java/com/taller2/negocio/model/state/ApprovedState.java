@@ -37,7 +37,7 @@ public class ApprovedState implements QuestionState {
 
     @Override
     public void aprobar(Question question, String observacion) {
-        // Ya está aprobada
+        throw new IllegalStateException("La pregunta ya está aprobada.");
     }
 
     @Override
