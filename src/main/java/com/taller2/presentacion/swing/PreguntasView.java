@@ -327,6 +327,9 @@ public class PreguntasView extends JFrame {
         }
 
         status.setSelectedItem(question.getEstado());
+        sendToReview.setText(question.getEstado() == QuestionStatus.RECHAZADA
+                ? "Volver a Borrador"
+                : "Enviar a Revisión (HU2)");
 
         context.setText(question.getContexto() != null ? question.getContexto() : "");
         competency.setText(question.getCompetencia() != null ? question.getCompetencia() : "");
@@ -352,6 +355,7 @@ public class PreguntasView extends JFrame {
         if (status.getItemCount() > 0) {
             status.setSelectedItem(QuestionStatus.BORRADOR);
         }
+        sendToReview.setText("Enviar a Revisión (HU2)");
         save.setEnabled(true);
         save.setToolTipText(null);
         assignReviewers.setEnabled(false);
@@ -424,9 +428,22 @@ public class PreguntasView extends JFrame {
                     "Aviso", JOptionPane.INFORMATION_MESSAGE);
             return;
         }
-        if (question.getEstado() != QuestionStatus.BORRADOR && question.getEstado() != QuestionStatus.RECHAZADA) {
+        if (question.getEstado() == QuestionStatus.RECHAZADA) {
+            try {
+                controller.cambiarEstado(usuario, question, QuestionStatus.BORRADOR);
+                cargarPreguntas();
+                JOptionPane.showMessageDialog(this,
+                        "La pregunta volvió a Borrador. Ya puedes editarla y enviarla nuevamente a revisión.",
+                        "Pregunta restaurada", JOptionPane.INFORMATION_MESSAGE);
+            } catch (RuntimeException exception) {
+                JOptionPane.showMessageDialog(this, exception.getMessage(), "No se pudo restaurar la pregunta",
+                        JOptionPane.WARNING_MESSAGE);
+            }
+            return;
+        }
+        if (question.getEstado() != QuestionStatus.BORRADOR) {
             JOptionPane.showMessageDialog(this,
-                    "Solo se pueden enviar a revisión preguntas en estado 'Borrador' o 'Rechazada'.\nEstado actual: " + question.getEstado(),
+                    "Solo se pueden enviar a revisión preguntas en estado 'Borrador'.\nEstado actual: " + question.getEstado(),
                     "Transición no permitida", JOptionPane.WARNING_MESSAGE);
             return;
         }

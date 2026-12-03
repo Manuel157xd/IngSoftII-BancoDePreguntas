@@ -56,8 +56,19 @@ class QuestionStateTest {
         q.setEstado(QuestionStatus.EN_REVISION);
 
         q.getStateObject().rechazar(q, "Faltan referencias bibliográficas.");
-        assertEquals(QuestionStatus.RECHAZADA, q.getEstado());
-        assertEquals("#DC3545", q.getColorHex());
+        assertEquals(QuestionStatus.BORRADOR, q.getEstado());
+        assertEquals("#6C757D", q.getColorHex());
+        assertTrue(q.getStateObject().permiteEdicion());
+    }
+
+    @Test
+    void preguntaRechazadaPuedeRestaurarseABorrador() {
+        Question q = crearPreguntaBorrador();
+        q.setEstado(QuestionStatus.RECHAZADA);
+
+        q.getStateObject().restaurarABorrador(q);
+
+        assertEquals(QuestionStatus.BORRADOR, q.getEstado());
         assertTrue(q.getStateObject().permiteEdicion());
     }
 

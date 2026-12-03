@@ -93,6 +93,26 @@ class NotificationServiceTest {
     }
 
     @Test
+    void notificacionDeRechazoIndicaLaDecisionYQueLaPreguntaVuelveABorrador() {
+        QuestionEvaluatedEvent event = new QuestionEvaluatedEvent(
+                43,
+                "Pregunta para corregir",
+                "revisor1@unicauca.edu.co",
+                "RECHAZADA",
+                "Ajustar la bibliografía.",
+                5
+        );
+
+        notificationService.handleEvent(event);
+
+        var notification = repository.findByRecipient("USER_ID:5").get(0);
+        assertTrue(notification.subject().contains("RECHAZADA"));
+        assertTrue(notification.body().contains("Decisión del revisor: RECHAZADA"));
+        assertTrue(notification.body().contains("Estado actual de la pregunta: BORRADOR"));
+        assertTrue(notification.body().contains("Ajustar la bibliografía."));
+    }
+
+    @Test
     void repeatedEventCreatesSingleInboxEntryAndNotificationCanBeMarkedRead() {
         ReviewersAssignedEvent event = new ReviewersAssignedEvent(
                 42, "Pregunta de prueba", List.of("revisor@unicauca.edu.co")

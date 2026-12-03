@@ -35,6 +35,10 @@ public interface QuestionState {
      */
     void enviarARevision(Question question);
 
+    default void restaurarABorrador(Question question) {
+        throw new IllegalStateException("Solo una pregunta rechazada puede volver a Borrador.");
+    }
+
     /**
      * Transición: El administrador asigna revisores (HU4).
      */

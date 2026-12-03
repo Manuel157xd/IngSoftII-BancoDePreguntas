@@ -48,6 +48,8 @@ public class KeycloakSecurityConfiguration {
                         .requestMatchers(HttpMethod.POST, "/api/questions").hasRole("AUTOR_PREGUNTAS")
                         .requestMatchers(HttpMethod.PATCH, "/api/questions/*/enviar-revision")
                         .hasRole("AUTOR_PREGUNTAS")
+                        .requestMatchers(HttpMethod.PATCH, "/api/questions/*/restaurar-borrador")
+                        .hasRole("AUTOR_PREGUNTAS")
                         .requestMatchers(HttpMethod.PUT, "/api/questions/*/reviewers").hasRole("ADMINISTRADOR")
                         .requestMatchers(HttpMethod.PUT, "/api/questions/*/evaluation").hasRole("REVISOR")
                         .requestMatchers(HttpMethod.DELETE, "/api/questions/**").hasRole("ADMINISTRADOR")

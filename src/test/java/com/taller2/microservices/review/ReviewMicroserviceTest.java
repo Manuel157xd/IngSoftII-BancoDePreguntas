@@ -135,6 +135,39 @@ class ReviewMicroserviceTest {
     }
 
     @Test
+    void rechazoDejaLaPreguntaEnBorradorYConservaElResultadoEnElHistorial() {
+        Question question = Question.builder()
+                .conNombre("Pregunta para corregir")
+                .conTexto("Texto")
+                .conContexto("Contexto")
+                .conOpciones(List.of("A", "B", "C", "D"))
+                .conRespuestaCorrecta(0)
+                .conEstado(QuestionStatus.EN_REVISION)
+                .conAutorId(10)
+                .build();
+        Question saved = questionRepo.save(question);
+        reviewRepo.createAssignment(saved.getId(), "revisor1@unicauca.edu.co");
+
+        ResponseEntity<?> response = controller.evaluateQuestion(
+                new ReviewRestController.EvaluateQuestionDTO(
+                        saved.getId(), "revisor1@unicauca.edu.co",
+                        "RECHAZADA", "Ajustar el contexto."
+                )
+        );
+
+        assertEquals(200, response.getStatusCode().value());
+        Question updated = questionRepo.findById(saved.getId()).orElseThrow();
+        assertEquals(QuestionStatus.BORRADOR, updated.getEstado());
+        assertTrue(updated.getStateObject().permiteEdicion());
+
+        List<ReviewMicroserviceRepository.ReviewHistory> history =
+                reviewRepo.findHistoryByPreguntaId(saved.getId());
+        assertEquals(1, history.size());
+        assertEquals("RECHAZADA", history.get(0).decision());
+        assertEquals("Ajustar el contexto.", history.get(0).observaciones());
+    }
+
+    @Test
     void lasEvaluacionesPosterioresNoSobrescribenElHistorial() {
         Question question = Question.builder()
                 .conNombre("Pregunta con varias revisiones")

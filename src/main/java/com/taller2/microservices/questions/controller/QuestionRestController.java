@@ -254,6 +254,27 @@ public class QuestionRestController {
         return ResponseEntity.ok(toMap(q));
     }
 
+    @PatchMapping("/{id}/restaurar-borrador")
+    @Operation(summary = "Restaurar pregunta rechazada a borrador", description = "Permite al autor reabrir preguntas rechazadas para corregirlas antes de enviarlas nuevamente a revisión.")
+    public ResponseEntity<?> restoreRejectedQuestionToDraft(@PathVariable("id") int id) {
+        Optional<Question> opt = repository.findById(id);
+        if (opt.isEmpty()) {
+            return ResponseEntity.notFound().build();
+        }
+
+        Question question = opt.get();
+        if (!isOwnedBy(question, CurrentUser.userId())) {
+            return ResponseEntity.notFound().build();
+        }
+        try {
+            question.getStateObject().restaurarABorrador(question);
+        } catch (IllegalStateException exception) {
+            return ResponseEntity.badRequest().body(Map.of("error", exception.getMessage()));
+        }
+        repository.update(question);
+        return ResponseEntity.ok(toMap(question));
+    }
+
     @PutMapping("/{id}/reviewers")
     @Operation(summary = "Actualizar asignación de revisores", description = "Operación interna para el contexto de revisión.")
     public ResponseEntity<?> assignReviewers(

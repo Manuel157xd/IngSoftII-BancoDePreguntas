@@ -124,6 +124,23 @@ class QuestionServiceTest {
                 () -> service.cambiarEstado(draft, QuestionStatus.PENDIENTE_REVISION, author));
     }
 
+    @Test
+    void autorPuedeRestaurarPreguntaRechazadaABorradorYEnviarLaCorregidaARevision() {
+        MemoryRepository repository = new MemoryRepository();
+        Question rejected = pregunta(12, 10, "Pregunta rechazada");
+        rejected.setEstado(QuestionStatus.RECHAZADA);
+        repository.guardar(rejected);
+        QuestionService service = new QuestionService(repository, new QuestionValidator());
+        Usuario author = usuario(10, Rol.AUTOR_PREGUNTAS);
+
+        service.cambiarEstado(rejected, QuestionStatus.BORRADOR, author);
+        assertEquals(QuestionStatus.BORRADOR, rejected.getEstado());
+        assertTrue(rejected.getStateObject().permiteEdicion());
+
+        service.cambiarEstado(rejected, QuestionStatus.PENDIENTE_REVISION, author);
+        assertEquals(QuestionStatus.PENDIENTE_REVISION, rejected.getEstado());
+    }
+
     private Usuario usuario(int id, Rol rol) {
         return new Usuario(id, "autor" + id, "Autor", rol, EstadoUsuario.ACTIVO, "hash");
     }

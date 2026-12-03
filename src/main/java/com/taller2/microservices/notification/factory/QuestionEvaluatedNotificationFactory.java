@@ -15,13 +15,17 @@ public class QuestionEvaluatedNotificationFactory extends NotificationFactory {
     @Override
     protected NotificationMessage createMessage(DomainEvent event, String recipient) {
         QuestionEvaluatedEvent evaluated = (QuestionEvaluatedEvent) event;
+        String questionStatus = "RECHAZADA".equals(evaluated.getOutcome())
+                ? "BORRADOR (para que el autor pueda corregirla)"
+                : "APROBADA";
         String subject = "Resultado de Evaluación - Pregunta #" + evaluated.getQuestionId()
                 + " [" + evaluated.getOutcome() + "]";
         String body = """
                 Estimado docente autor,
 
                 Su pregunta '%s' (ID #%d) ha sido evaluada por el revisor <%s>.
-                Estado resultante: %s
+                Decisión del revisor: %s
+                Estado actual de la pregunta: %s
                 Observaciones recibidas:
                 "%s"
 
@@ -29,7 +33,7 @@ public class QuestionEvaluatedNotificationFactory extends NotificationFactory {
                 Comité Evaluador Banco Saber Pro
                 """.formatted(
                 evaluated.getQuestionName(), evaluated.getQuestionId(), evaluated.getReviewerEmail(),
-                evaluated.getOutcome(), evaluated.getObservation()
+                evaluated.getOutcome(), questionStatus, evaluated.getObservation()
         );
         return new NotificationMessage(recipient, subject, body);
     }

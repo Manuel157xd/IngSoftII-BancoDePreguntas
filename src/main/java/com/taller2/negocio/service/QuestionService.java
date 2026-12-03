@@ -175,9 +175,18 @@ public class QuestionService {
                 .orElseThrow(() -> new IllegalArgumentException("La pregunta ya no existe."));
         validarPropiedad(persisted, actor);
         QuestionStatus anterior = persisted.getEstado();
+        if (nuevoEstado == QuestionStatus.BORRADOR && anterior == QuestionStatus.RECHAZADA) {
+            persisted.getStateObject().restaurarABorrador(persisted);
+            repository.actualizar(persisted);
+            if (question != persisted) {
+                question.setEstado(QuestionStatus.BORRADOR);
+            }
+            support.firePropertyChange(STATUS_PROPERTY, anterior, QuestionStatus.BORRADOR);
+            return;
+        }
         if (nuevoEstado != QuestionStatus.PENDIENTE_REVISION) {
             throw new IllegalArgumentException(
-                    "El autor solo puede enviar preguntas a Pendiente de revisión."
+                    "El autor solo puede devolver una pregunta rechazada a Borrador o enviarla a Pendiente de revisión."
             );
         }
         persisted.getStateObject().enviarARevision(persisted);

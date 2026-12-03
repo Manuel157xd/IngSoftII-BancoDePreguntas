@@ -79,6 +79,17 @@ public class MicroserviceQuestionRepository implements QuestionRepository {
 
     @Override
     public void actualizar(Question question) {
+        if (question.getEstado() == QuestionStatus.BORRADOR) {
+            Optional<Question> current = buscarPorId(question.getId());
+            if (current.isPresent()
+                    && current.get().getEstado() == QuestionStatus.RECHAZADA) {
+                exchange(() -> client.patch()
+                        .uri("/api/questions/{id}/restaurar-borrador", question.getId())
+                        .retrieve()
+                        .toBodilessEntity());
+                return;
+            }
+        }
         if (question.getEstado() == QuestionStatus.PENDIENTE_REVISION) {
             Optional<Question> current = buscarPorId(question.getId());
             if (current.isPresent()

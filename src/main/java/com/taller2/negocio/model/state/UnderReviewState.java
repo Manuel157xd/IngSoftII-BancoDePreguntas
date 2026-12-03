@@ -44,7 +44,7 @@ public class UnderReviewState implements QuestionState {
     @Override
     public void rechazar(Question question, String observacion) {
         guardarObservacion(question, observacion, "Rechazo");
-        question.setEstado(QuestionStatus.RECHAZADA);
+        question.setEstado(QuestionStatus.BORRADOR);
     }
 
     private void guardarObservacion(Question question, String observacion, String decision) {

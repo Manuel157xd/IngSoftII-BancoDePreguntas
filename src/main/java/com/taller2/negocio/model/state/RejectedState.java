@@ -31,6 +31,11 @@ public class RejectedState implements QuestionState {
     }
 
     @Override
+    public void restaurarABorrador(Question question) {
+        question.setEstado(QuestionStatus.BORRADOR);
+    }
+
+    @Override
     public void asignarRevisores(Question question, String revisor) {
         throw new IllegalStateException("La pregunta rechazada debe corregirse y enviarse a revisión antes de asignar revisores.");
     }
