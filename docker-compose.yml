@@ -68,6 +68,10 @@ services:
     environment:
       KEYCLOAK_ISSUER_URI: http://localhost:${KEYCLOAK_HOST_PORT:-8080}/realms/banco-preguntas
       KEYCLOAK_JWK_SET_URI: http://keycloak:8080/realms/banco-preguntas/protocol/openid-connect/certs
+      KEYCLOAK_ADMIN_BASE_URL: http://keycloak:8080
+      KEYCLOAK_REALM: banco-preguntas
+      KEYCLOAK_DIRECTORY_CLIENT_ID: ${KEYCLOAK_DIRECTORY_CLIENT_ID:-reviewer-directory}
+      KEYCLOAK_DIRECTORY_CLIENT_SECRET: ${KEYCLOAK_DIRECTORY_CLIENT_SECRET:-}
     ports:
       - "8084:8084"
     volumes:

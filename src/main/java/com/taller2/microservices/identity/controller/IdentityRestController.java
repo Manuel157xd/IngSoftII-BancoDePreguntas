@@ -1,5 +1,6 @@
 package com.taller2.microservices.identity.controller;
 
+import com.taller2.microservices.identity.KeycloakReviewerDirectory;
 import com.taller2.microservices.identity.repository.IdentityMicroserviceRepository;
 import com.taller2.negocio.model.EstadoUsuario;
 import com.taller2.negocio.model.Rol;
@@ -7,12 +8,12 @@ import com.taller2.negocio.model.Usuario;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import org.springframework.http.ResponseEntity;
+import org.springframework.http.HttpStatus;
 import org.springframework.web.bind.annotation.*;
 
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
-import java.util.Optional;
 
 @RestController
 @RequestMapping("/api/auth")
@@ -21,9 +22,14 @@ import java.util.Optional;
 public class IdentityRestController {
 
     private final IdentityMicroserviceRepository repository;
+    private final KeycloakReviewerDirectory reviewerDirectory;
 
-    public IdentityRestController(IdentityMicroserviceRepository repository) {
+    public IdentityRestController(
+            IdentityMicroserviceRepository repository,
+            KeycloakReviewerDirectory reviewerDirectory
+    ) {
         this.repository = repository;
+        this.reviewerDirectory = reviewerDirectory;
     }
 
     public record RegisterRequest(String nombre, String correo, String password, String rol, String estado) {}
@@ -66,17 +72,22 @@ public class IdentityRestController {
 
     @GetMapping("/users/reviewers")
     @Operation(summary = "Listar revisores disponibles (HU4)", description = "Retorna los docentes con rol REVISOR para ser asignados por el Administrador")
-    public ResponseEntity<List<Map<String, Object>>> getReviewers() {
-        List<Usuario> revisores = repository.findByRol(Rol.REVISOR);
-        List<Map<String, Object>> resp = new ArrayList<>();
-        for (Usuario r : revisores) {
-            resp.add(Map.of(
-                    "id", r.getId(),
-                    "nombre", r.getNombreCompleto(),
-                    "correo", r.getLogin()
-            ));
+    public ResponseEntity<?> getReviewers() {
+        try {
+            List<Usuario> revisores = reviewerDirectory.listActiveReviewers();
+            List<Map<String, Object>> resp = new ArrayList<>();
+            for (Usuario r : revisores) {
+                resp.add(Map.of(
+                        "id", r.getId(),
+                        "nombre", r.getNombreCompleto(),
+                        "correo", r.getLogin()
+                ));
+            }
+            return ResponseEntity.ok(resp);
+        } catch (IllegalStateException exception) {
+            return ResponseEntity.status(HttpStatus.SERVICE_UNAVAILABLE)
+                    .body(Map.of("error", exception.getMessage()));
         }
-        return ResponseEntity.ok(resp);
     }
 
     @GetMapping("/users")

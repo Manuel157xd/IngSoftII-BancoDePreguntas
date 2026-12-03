@@ -463,7 +463,7 @@ public class PreguntasView extends JFrame {
             JLabel selectionCount = new JLabel("Seleccionados: 0 de 3");
             for (Usuario reviewer : reviewers) {
                 JCheckBox checkbox = new JCheckBox(
-                        reviewer.getNombreCompleto() + " (" + reviewer.getLogin() + ")"
+                        reviewer.getNombreCompleto() + " <" + reviewer.getLogin() + ">"
                 );
                 checkbox.putClientProperty("reviewer", reviewer);
                 checkboxes.add(checkbox);
